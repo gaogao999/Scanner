@@ -280,6 +280,13 @@ function warn(t){$('bannerText').textContent=t;$('banner').classList.add('on')}
 
 /* ---------- 画像処理 ---------- */
 const toBlob=(c,q=0.88)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
+// iPhone の Safari は画像処理用メモリ(canvas)の上限が小さく、解放も遅い。使い終わったらすぐ空にする
+const freeCv=c=>{if(c&&c.width){c.width=c.height=0}};
+// 重い画像処理は1つずつ順番に行う(同時に動くとメモリ不足で失敗しやすい)
+let rq=Promise.resolve();const inQ=fn=>{const r=rq.then(fn);rq=r.catch(()=>{});return r};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// 切り抜き画像をJPEGにする。順番待ち・メモリ解放つき
+const renderBlob=(p,edge,q)=>inQ(async()=>{const c=await render(p,edge);try{const b=await toBlob(c,q);if(!b)throw new Error('toBlob failed');return b}finally{freeCv(c)}});
 async function bitmap(b){return await createImageBitmap(b)}
 function solveH(src,W,H){ // dest rect -> src quad
   const d=[[0,0],[W,0],[W,H],[0,H]],A=[],B=[];
@@ -358,13 +365,13 @@ async function render(p,edge){
   const[qw,qh]=full?[bw,bh]:quadSize(p.q,bw,bh),s=Math.min(1,edge/Math.max(qw,qh)),pre=full?s:Math.min(1,s*1.5);
   const w=Math.max(1,Math.round(bw*pre)),h=Math.max(1,Math.round(bh*pre)),c=document.createElement('canvas');c.width=w;c.height=h;
   const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
-  let img=x.getImageData(0,0,w,h);
+  let img=x.getImageData(0,0,w,h);freeCv(c);
   if(!full)img=warp(img,w,h,p.q,Math.max(1,Math.round(qw*s)),Math.max(1,Math.round(qh*s)));
   img=filter(img,p.filter);
   const t=document.createElement('canvas');t.width=img.width;t.height=img.height;t.getContext('2d').putImageData(img,0,0);
   const r=((p.rot%360)+360)%360;if(!r)return t;
   const W=img.width,H=img.height,o=document.createElement('canvas');o.width=r%180?H:W;o.height=r%180?W:H;const ox=o.getContext('2d');
-  ox.translate(o.width/2,o.height/2);ox.rotate(r*Math.PI/180);ox.drawImage(t,-W/2,-H/2);
+  ox.translate(o.width/2,o.height/2);ox.rotate(r*Math.PI/180);ox.drawImage(t,-W/2,-H/2);freeCv(t);
   return o;
 }
 
@@ -479,10 +486,10 @@ function detectQuad(src){
         // 画像の端に沿う辺(書類が画面からはみ出している)は評価しない
         if(px<2||py<2||px>w-3||py>h-3){cnt++;hit+=0.25;continue}cnt++;let m=0;for(let o=-2;o<=2;o++){const xx=Math.round(px+nx*o),yy=Math.round(py+ny*o);if(xx>0&&yy>0&&xx<w-1&&yy<h-1){const g=gm[yy*w+xx];if(g>m)m=g}}if(m>60)hit++}
       const sk=cnt?hit/cnt:0.5;tot+=sk;if(sk<minS)minS=sk}return tot/4*0.6+minS*0.4};
-  // 連続撮影では直前の書類の位置に近い候補を少し優先する
+  // 連続撮影では直前の書類の位置に近い候補を優先する
   const pr=detectQuad.prior;
   const Ls=[];for(let i=0;i<n;i+=5)Ls.push(Lc[i]);Ls.sort((a,b)=>a-b);const Lhi=Ls[Math.floor(Ls.length*0.9)]||200;
-  const PM=new Uint8Array(n);for(let i=0;i<n;i++){const a=Ac[i],b=Bc[i],lim=Math.max(22,Lc[i]*0.16);PM[i]=Lc[i]>Lhi*0.72&&a*a+b*b<lim*lim?1:0}
+  const PM=new Uint8Array(n);for(let i=0;i<n;i++){const a=Ac[i],b=Bc[i],lim=Math.max(22,Lc[i]*0.16)*(Lc[i]>Lhi*0.85?1.8:1);PM[i]=Lc[i]>Lhi*0.72&&a*a+b*b<lim*lim?1:0}
   const isP=i=>PM[i];
   // 紙と紙以外の境目になっている輪郭か(輪郭の向きに沿って両側を見る)
   const pbnd=(xx,y,i)=>{const gl=Math.hypot(gxa[i],gya[i])||1,ux=gxa[i]/gl,uy=gya[i]/gl;const x1=Math.round(xx+ux*3),y1=Math.round(y+uy*3),x2=Math.round(xx-ux*3),y2=Math.round(y-uy*3);
@@ -547,14 +554,16 @@ function detectQuad(src){
   const rectq=q=>{let m=0;for(let k=0;k<4;k++){const a=q[(k+3)%4],b=q[k],c=q[(k+1)%4],v1=[a[0]-b[0],a[1]-b[1]],v2=[c[0]-b[0],c[1]-b[1]];const cs=Math.abs(v1[0]*v2[0]+v1[1]*v2[1])/((Math.hypot(...v1)*Math.hypot(...v2))||1);if(cs>m)m=cs}return 1-m};
   // 画像の四隅に張り付いた枠(=画面全体)は書類とみなさない
   const hugs=q=>[[0,0],[w,0],[w,h],[0,h]].every((p,i)=>Math.hypot(q[i][0]-p[0],q[i][1]-p[1])<Math.max(w,h)*0.04);
+  // 直前ページの位置(手で直した位置を含む)そのものも候補に入れる。仕上げで近くの紙の端に合わせ直す
+  if(pr)all.push({q:pr.map(([x,y])=>[x*w,y*h]),score:0,fromPrior:1});
   const KEEP=25;
   // まず軽い評価(輪郭への沿い方と大きさ)で上位に絞ってから、重い評価をかける
-  const pool=all.filter(c=>c&&!hugs(c.q));for(const c of pool)c._pre=support(c.q)+0.5*Math.sqrt(area(c.q)/n);pool.sort((a,b)=>b._pre-a._pre);all.length=0;all.push(...pool.slice(0,KEEP));
+  const pool=all.filter(c=>c&&!hugs(c.q));for(const c of pool)c._pre=support(c.q)+0.5*Math.sqrt(area(c.q)/n);pool.sort((a,b)=>b._pre-a._pre);all.length=0;all.push(...pool.slice(0,KEEP));{const pc=pool.find(c=>c.fromPrior);if(pc&&!all.includes(pc))all.push(pc)}
   const TIE=0.004;let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;// 重みは実写サンプルとその加工画像・合成画像で合格率が最も高くなるよう求めた値
     const e0=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e0||p[1]<e0||p[0]>w-e0||p[1]>h-e0).length;
     const C=contrast(c.q),PE=paperEdge(c.q),PF=paperFill(c.q);
     let sc=0.4832*support(c.q)+0.1067*C+0.0348*PE+0.2304*Math.sqrt(area(c.q)/n)+0.0503*bsup(c.q)+0.0947*rectq(c.q)+0.0139*PF-0.3277*Math.max(0,0.6-C)-0.1700*Math.max(0,0.6-PE)-0.0100*Math.max(0,0.5-PF);
-    if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.08*Math.max(0,1-dq/0.15)}
+    if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.25*Math.max(0,1-dq/0.15)}
     c._sc=sc;if(sc>bsc){bsc=sc;best2=c}}
   // ほぼ同点なら、余計なもの(机・別の紙)を含みにくい小さい方を選ぶ
   if(best2){let ba=area(best2.q);for(const c of all){if(c&&c._sc!==undefined&&c._sc>=bsc-TIE&&area(c.q)<ba){ba=area(c.q);best2=c}}}
@@ -590,7 +599,7 @@ async function prep(blob,q0){
 async function addOne(blob,q0){
   const{img,q,c}=await prep(blob,q0);
   const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img,rot:0,filter:S.filter,q};
-  p._src=c;try{p.thumb=await toBlob(await render(p,420),0.8)}finally{delete p._src}
+  p._src=c;try{p.thumb=await renderBlob(p,420,0.8)}finally{delete p._src;if(c!==blob)freeCv(c)}
   pages.push(p);draw();showLast(p);if(await persist(p))await diskBack(p);checkQuota();return p;
 }
 function showLast(p){const u=URL.createObjectURL(p.thumb),im=$('last');if(im.dataset.u)URL.revokeObjectURL(im.dataset.u);im.dataset.u=u;im.src=u;im.hidden=!!stream;$('empty').hidden=true}
@@ -758,7 +767,8 @@ const prevCache=new Map();
 function cacheGet(p){const c=prevCache.get(p.id);return c&&c.k===pkey(p)?c.u:null}
 function cachePut(p,u){const o=prevCache.get(p.id);if(o&&o.u!==u)URL.revokeObjectURL(o.u);prevCache.delete(p.id);prevCache.set(p.id,{k:pkey(p),u});
   while(prevCache.size>8){const[id,c]=prevCache.entries().next().value;if(cur()&&id===cur().id)break;URL.revokeObjectURL(c.u);prevCache.delete(id)}}
-async function preview(p){const c=await render(p,2000),b=await toBlob(c,0.9),u=URL.createObjectURL(b);cachePut(p,u);return u}
+async function preview(p){let b;try{b=await renderBlob(p,2000,0.9)}catch(e){await wait(150);b=await renderBlob(p,1400,0.9)}
+  const u=URL.createObjectURL(b);cachePut(p,u);return u}
 let preGen=0;
 function prefetch(){const g=++preGen;setTimeout(async()=>{for(const d of [1,-1,2]){if(g!==preGen||editing===null)return;const p=pages[editing+d];if(p&&!cacheGet(p)){try{await preview(p)}catch(e){}await new Promise(r=>setTimeout(r,60))}}},350)}
 async function openEd(i,from){
@@ -810,11 +820,12 @@ function setMode(m){mode=m;if(m==='adjust'){$('ed').classList.remove('full');res
   if(m==='filter')[...$('eChips').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===cur().filter))}
 async function refresh(){
   const p=cur(),t=++rendering;let u=cacheGet(p);
-  if(!u){$('edHint').textContent='処理中…';u=await preview(p)}
+  if(!u){$('edHint').textContent='低画質で仮表示中・高画質に切替中…';
+    try{u=await preview(p)}catch(e){if(t===rendering&&cur()===p)$('edHint').textContent='⚠ 高画質表示に失敗。再読み込みで直ります';return}}
   if(t!==rendering||cur()!==p)return;if($('edPrev').src!==u){$('edPrev').src=u;resetZ()}
   $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'スワイプでページ送り・タップで全画面':'タップで全画面・ピンチで拡大';
 }
-async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
+async function savePage(){const p=cur();try{p.thumb=await renderBlob(p,420,0.8)}catch(e){};if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
 function edDraw(){
   if(mode!=='adjust'||!edImg)return;
   const cv=$('edCv'),r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;
@@ -836,13 +847,16 @@ $('eOrig').onclick=async()=>{const p=cur();if(!p)return;const f=new File([p.img]
   try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
 // 確認画面から1回で書類を検出し直して反映
+// 前後のページ(連続撮影なのでほぼ同じ位置)の枠を検出の手がかりにする
+function nearQ(){for(const d of [-1,1,-2,2]){const o=pages[editing+d];if(o&&o.q&&JSON.stringify(o.q)!==JSON.stringify(FULL))return o.q.map(a=>a.slice())}return detectQuad.prior}
+function detectNear(img){const pr=detectQuad.prior;detectQuad.prior=nearQ();try{return detectQuad(img)}catch(e){return null}finally{detectQuad.prior=pr}}
 $('eDet').onclick=async()=>{const p=cur();if(!p)return;$('edHint').textContent='書類を検出しています…';
-  if(!edImg)edImg=await bitmap(p.img);const pr=detectQuad.prior;detectQuad.prior=null;let q=null;try{q=detectQuad(edImg)}catch(e){}detectQuad.prior=pr;
+  if(!edImg)edImg=await bitmap(p.img);const q=detectNear(edImg);
   if(!q){$('edHint').textContent='書類の輪郭を見つけられませんでした。「調整」で四隅を合わせてください';return}
   p.q=q;await refresh();savePage();$('edHint').textContent='書類を検出し直しました。ずれていれば「調整」で直せます'};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
-$('eAuto').onclick=()=>{const q=detectQuad(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
-$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;S.lock=true;saveSet()}setMode('review');await refresh();savePage();
+$('eAuto').onclick=()=>{const q=detectNear(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
+$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){detectQuad.prior=edQ.map(a=>a.slice());S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;S.lock=true;saveSet()}setMode('review');await refresh();savePage();
   if(S.lock)$('edHint').textContent='この範囲を次の撮影にも使います(カメラの「位置固定」で解除できます)'};
 $('eFil').onclick=()=>setMode(mode==='filter'?'review':'filter');
 $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;cur().filter=b.dataset.f;setMode('filter');await refresh();savePage()};
@@ -862,7 +876,7 @@ document.addEventListener('click',e=>{if(!$('eMenu').hidden&&!e.target.closest('
 $('eMenu').addEventListener('click',e=>{if(e.target.closest('button'))setTimeout(()=>$('eMenu').hidden=true,0)});
 $('retakeIn').addEventListener('change',()=>$('eMenu').hidden=true);
 // 案内は数秒だけ表示する
-{let ht=0;new MutationObserver(()=>{const h=$('edHint');if(!h.textContent){h.classList.remove('show');return}h.classList.add('show');clearTimeout(ht);ht=setTimeout(()=>h.classList.remove('show'),h.textContent.endsWith('…')?15000:3200)}).observe($('edHint'),{childList:true,characterData:true,subtree:true})}
+{let ht=0;new MutationObserver(()=>{const h=$('edHint');if(!h.textContent){h.classList.remove('show');return}h.classList.add('show');clearTimeout(ht);if(!h.textContent.startsWith('⚠'))ht=setTimeout(()=>h.classList.remove('show'),h.textContent.endsWith('…')?15000:3200)}).observe($('edHint'),{childList:true,characterData:true,subtree:true})}
 addEventListener('keydown',e=>{if(editing===null)return;if(e.key==='Escape')closeEd();else if(mode!=='adjust'&&e.key==='ArrowLeft')nav(-1);else if(mode!=='adjust'&&e.key==='ArrowRight')nav(1)});
 
 /* ---------- PDF ---------- */
@@ -905,9 +919,11 @@ async function exportAll(){
     built.push({blob,from,to});from=to+1};
   keepAwake(true);const t0=Date.now();
   try{for(let i=0;i<pages.length;i++){
-    const c=await render(pages[i],S.q);let pg;
-    if(pages[i].filter==='bw'&&canBW){pg=await encodeBW(c);if(S.blank&&pg.ink<0.003){skipped++;continue}}
-    else{const b=await toBlob(c,pages[i].filter==='doc'?0.82:0.86);pg={bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}
+    const enc=()=>inQ(async()=>{const c=await render(pages[i],S.q);try{
+      if(pages[i].filter==='bw'&&canBW)return await encodeBW(c);
+      const b=await toBlob(c,pages[i].filter==='doc'?0.82:0.86);if(!b)throw new Error('toBlob failed');return{bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}finally{freeCv(c)}});
+    let pg;try{pg=await enc()}catch(e){await wait(400);pg=await enc()}
+    if(pages[i].filter==='bw'&&canBW&&S.blank&&pg.ink<0.003){skipped++;continue}
     if(cur.length&&(size+pg.bytes.length+1500>lim||cur.length>=maxP))await flush(i);
     cur.push(pg);size+=pg.bytes.length+1500;
     $('barFill').style.width=((i+1)/pages.length*100)+'%';{const el=(Date.now()-t0)/(i+1)*(pages.length-i-1)/1000;$('saveNote').textContent=`PDFを作成中… ${i+1} / ${pages.length}`+(i>=3?`(残り約${el>=90?Math.ceil(el/60)+'分':Math.ceil(el)+'秒'})`:'')+'。画面を閉じずにお待ちください';}
