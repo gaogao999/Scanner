@@ -231,6 +231,11 @@ function showNext(){$('nextName').textContent=fname(nextNo());$('sNo').value=nex
 function openDB(){return new Promise(res=>{try{const r=indexedDB.open('cscan',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('pages',{keyPath:'id'});d.createObjectStore('meta')};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);r.onblocked=()=>res(null)}catch(e){res(null)}})}
 function tx(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction(store,mode);const q=fn(t.objectStore(store));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
 async function persist(p){if(!db)return true;try{await tx('pages','readwrite',s=>s.put(p));await saveOrder();return true}catch(e){warn(e&&e.name==='QuotaExceededError'?'端末の保存容量が不足しました。ここまでをPDFで保存してから続けてください。':'自動保存に失敗しました('+(e&&e.name||'error')+')。ここまでをPDFで保存してください。');return false}}
+// 保存済みの画像をIndexedDBから読み直して差し替え、メモリ上の原本を解放する(数百ページ対策)
+async function diskBack(p){if(!db)return;try{const r=await tx('pages','readonly',s=>s.get(p.id));if(r&&r.img&&r.img.size===p.img.size){p.img=r.img;p.thumb=r.thumb||p.thumb}}catch(e){}}
+// 画面を消灯させない(PDF作成中・撮影中)
+let wake=null;async function keepAwake(on){try{if(on&&!wake&&navigator.wakeLock){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}else if(!on&&wake){await wake.release();wake=null}}catch(e){}}
+async function clearPDFs(){if(db)try{await tx('meta','readwrite',s=>{for(let k=0;k<200;k++)s.delete('pdf'+k)})}catch(e){}}
 async function saveOrder(){if(db)try{await tx('meta','readwrite',s=>s.put(pages.map(p=>p.id),'order'))}catch(e){}}
 async function unpersist(id){if(db)try{await tx('pages','readwrite',s=>s.delete(id));await saveOrder()}catch(e){}}
 async function checkQuota(){try{const e=await navigator.storage.estimate();if(e.quota&&e.usage/e.quota>S.warn)warn(`端末の保存領域が ${Math.round(e.usage/e.quota*100)}% 使用中です。ここまでを一度PDFに保存すると安全です。`)}catch(e){}}
@@ -371,7 +376,7 @@ async function addOne(blob,q0){
   const{img,q}=await prep(blob,q0);
   const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img,rot:0,filter:S.filter,q};
   p.thumb=await toBlob(await render(p,420),0.8);
-  pages.push(p);draw();showLast(p);await persist(p);checkQuota();return p;
+  pages.push(p);draw();showLast(p);if(await persist(p))await diskBack(p);checkQuota();return p;
 }
 function showLast(p){const u=URL.createObjectURL(p.thumb),im=$('last');if(im.dataset.u)URL.revokeObjectURL(im.dataset.u);im.dataset.u=u;im.src=u;im.hidden=!!stream;$('empty').hidden=true}
 $('camIn').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let p;for(const f of fs)p=await addBlob(f);if(p&&S.review&&fs.length===1)openEd(pages.indexOf(p))};
@@ -388,10 +393,10 @@ async function openCam(){
   const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
-  camRes=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=tr.getSettings();if(st.width)camRes=Math.max(st.width,st.height)+'×'+Math.min(st.width,st.height)}catch(e){}
+  keepAwake(true);camRes=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=tr.getSettings();if(st.width)camRes=Math.max(st.width,st.height)+'×'+Math.min(st.width,st.height)}catch(e){}
   stableN=0;armed=true;lastQ=dispQ=null;camUI();clearInterval(camLoop);camLoop=setInterval(tick,180);return true;
 }
-function closeCam(){clearInterval(camLoop);stream&&stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;$('cam').classList.remove('on');draw();if(pages.length)showLast(pages[pages.length-1])}
+function closeCam(){keepAwake(false);clearInterval(camLoop);stream&&stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;$('cam').classList.remove('on');draw();if(pages.length)showLast(pages[pages.length-1])}
 function sig(v){const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,24,24);const d=x.getImageData(0,0,24,24).data,o=new Uint8Array(576);for(let i=0;i<576;i++)o[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3;return o}
 const qd=(a,b)=>a&&b?Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][1]))):1;
 function tick(){
@@ -442,7 +447,7 @@ function draw(){
   $('saveTop').disabled=$('saveBtn').disabled=$('clearBtn').disabled=!n;
   const tr=$('tray');
   if(!n){tr.innerHTML='<div class="tray-empty">まだページがありません。「撮影する」から始めてください。</div>';return}
-  tr.innerHTML=pages.map((p,i)=>`<button class="pg" data-i="${i}" aria-label="${i+1}ページ目を編集"><img alt="" src="${thumbURL(p)}"><span>${i+1}</span></button>`).join('');
+  tr.innerHTML=pages.map((p,i)=>`<button class="pg" data-i="${i}" aria-label="${i+1}ページ目を編集"><img alt="" loading="lazy" decoding="async" src="${thumbURL(p)}"><span>${i+1}</span></button>`).join('');
 }
 $('tray').onclick=e=>{const b=e.target.closest('.pg');if(b)openEd(+b.dataset.i)};
 
@@ -504,7 +509,7 @@ async function refresh(){
   if(t!==rendering||cur()!==p)return;$('edPrev').src=u;
   $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'左右にスワイプで前後のページ・ダブルタップ/ピンチで拡大':'ダブルタップ/ピンチで拡大';
 }
-async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);await persist(p);draw();if(editing===pages.length-1)showLast(p)}
+async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
 function edDraw(){
   if(mode!=='adjust'||!edImg)return;
   const cv=$('edCv'),r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;
@@ -572,19 +577,24 @@ async function exportAll(){
   const lim=S.mb>0?S.mb*1048576*0.97:Infinity,maxP=S.pages>0?S.pages:Infinity;
   $('saveBtn').disabled=$('saveTop').disabled=true;$('bar').classList.add('on');$('parts').innerHTML='';
   built=[];let cur=[],size=0,from=1,skipped=0;
-  const flush=to=>{if(cur.length)built.push({blob:buildPDF(cur),from,to});cur=[];size=0;from=to+1};
+  await clearPDFs();
+  const flush=async to=>{if(!cur.length)return;let blob=buildPDF(cur);cur=[];size=0;const k=built.length;
+    // 作成済みのPDFは一旦IndexedDBに置いてディスク側のデータに差し替え、メモリを空ける
+    if(db)try{await tx('meta','readwrite',s=>s.put(blob,'pdf'+k));const r=await tx('meta','readonly',s=>s.get('pdf'+k));if(r&&r.size===blob.size)blob=r}catch(e){}
+    built.push({blob,from,to});from=to+1};
+  keepAwake(true);const t0=Date.now();
   try{for(let i=0;i<pages.length;i++){
     const c=await render(pages[i],S.q);let pg;
     if(pages[i].filter==='bw'&&canBW){pg=await encodeBW(c);if(S.blank&&pg.ink<0.003){skipped++;continue}}
     else{const b=await toBlob(c,pages[i].filter==='doc'?0.82:0.86);pg={bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}
-    if(cur.length&&(size+pg.bytes.length+1500>lim||cur.length>=maxP))flush(i);
+    if(cur.length&&(size+pg.bytes.length+1500>lim||cur.length>=maxP))await flush(i);
     cur.push(pg);size+=pg.bytes.length+1500;
-    $('barFill').style.width=((i+1)/pages.length*100)+'%';$('saveNote').textContent=`PDFを作成中… ${i+1} / ${pages.length}`;
+    $('barFill').style.width=((i+1)/pages.length*100)+'%';{const el=(Date.now()-t0)/(i+1)*(pages.length-i-1)/1000;$('saveNote').textContent=`PDFを作成中… ${i+1} / ${pages.length}`+(i>=3?`(残り約${el>=90?Math.ceil(el/60)+'分':Math.ceil(el)+'秒'})`:'')+'。画面を閉じずにお待ちください';}
     await new Promise(r=>setTimeout(r,0));
-  }flush(pages.length)}
-  catch(e){$('saveNote').textContent='PDFの作成中に問題が起きました: '+(e&&e.message||e)+'。設定で最大サイズを小さくして再試行してください。';$('saveBtn').disabled=$('saveTop').disabled=false;return}
+  }await flush(pages.length)}
+  catch(e){keepAwake(false);$('saveNote').textContent='PDFの作成中に問題が起きました: '+(e&&e.message||e)+'。設定で最大サイズを小さくして再試行してください。';$('saveBtn').disabled=$('saveTop').disabled=false;return}
   if(!built.length){$('saveNote').textContent='すべて白紙と判定されました。設定の「白紙ページを除外」を外して再度お試しください。';$('saveBtn').disabled=$('saveTop').disabled=false;$('bar').classList.remove('on');return}
-  const n0=nextNo();built.forEach((p,i)=>{p.no=n0+i;p.name=fname(p.no)});
+  keepAwake(false);const n0=nextNo();built.forEach((p,i)=>{p.no=n0+i;p.name=fname(p.no)});
   const tot=built.reduce((a,p)=>a+p.blob.size,0);
   $('saveNote').textContent=(built.length>1?`${built.length} 個のPDFに分割しました(合計 ${fmtMB(tot)})。1つずつ保存してください。`:`PDFができました(${fmtMB(tot)})。保存してください。`)+(skipped?` 白紙 ${skipped} ページを除外しました。`:'');
   $('parts').innerHTML=built.map((p,i)=>`<div class="part"><b></b><em>${p.from}–${p.to} ページ · ${fmtMB(p.blob.size)}</em><button class="primary" data-k="${i}">保存</button></div>`).join('');
@@ -607,11 +617,13 @@ $('parts').onclick=e=>{const b=e.target.closest('button[data-k]');if(b)saveOne(+
 $('saveBtn').onclick=$('saveTop').onclick=$('bannerSave').onclick=()=>{$('banner').classList.remove('on');exportAll();$('saveBtn').scrollIntoView({behavior:'smooth',block:'center'})};
 async function nextDoc(){pages=[];built=[];$('parts').innerHTML='';$('saveNote').textContent='保存時、下の設定を超える場合は自動で複数のPDFに分割します。';
   if(db)try{await tx('pages','readwrite',s=>s.clear());await saveOrder()}catch(e){}
+  await clearPDFs();
   $('last').hidden=true;$('empty').hidden=false;draw();scrollTo({top:0,behavior:'smooth'})}
 $('clearBtn').onclick=async()=>{
   if(Date.now()-clearArm>4000){clearArm=Date.now();$('clearBtn').textContent='もう一度押すと全削除';setTimeout(()=>$('clearBtn').textContent='すべて削除',4000);return}
   clearArm=0;$('clearBtn').textContent='すべて削除';pages=[];built=[];$('parts').innerHTML='';
   if(db)try{await tx('pages','readwrite',s=>s.clear());await saveOrder()}catch(e){}
+  await clearPDFs();
   $('last').hidden=true;$('empty').hidden=false;draw();
 };
 
@@ -632,6 +644,7 @@ if(!canBW)$('saveNote').textContent='このブラウザは白黒の高圧縮に�
   db=await openDB();
   if(!db){memMode=true;$('camNote').textContent='この画面では自動保存が使えません。閉じる前に必ずPDFで保存してください。';draw();}
   else{try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+    clearPDFs();
     try{const order=await tx('meta','readonly',s=>s.get('order'))||[];const all=await tx('pages','readonly',s=>s.getAll())||[];const m=new Map(all.map(p=>[p.id,p]));
       pages=order.map(id=>m.get(id)).filter(Boolean);all.forEach(p=>{if(!order.includes(p.id))pages.push(p)});
       if(pages.length){draw();showLast(pages[pages.length-1]);$('camNote').textContent=`前回の続き ${pages.length} ページを復元しました。そのまま撮影を続けられます。`}}catch(e){}}
