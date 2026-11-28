@@ -2,7 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="スキャナー">
 <title>連続スキャナー</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
@@ -17,7 +21,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Inter Tight",system-ui,sans-serif;overflow-x:clip}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px max(4vw,16px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:calc(14px + env(safe-area-inset-top)) max(4vw,16px) 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 h1{font:700 22px/1.1 "Inter Tight","Noto Sans JP",sans-serif;margin:0;flex:1}
 .count{font:600 15px "Inter Tight",sans-serif;color:var(--mute);white-space:nowrap}
 button,.btn{font:500 16px "Noto Sans JP",sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
@@ -67,14 +71,16 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;opacity:.01}
 .cam .flash{z-index:2;pointer-events:none}
 .cam canvas{touch-action:none}
-.cx{position:absolute;left:16px;top:max(16px,env(safe-area-inset-top));width:52px;height:52px;padding:0;border-radius:50%;background:rgba(40,40,40,.6);border:1px solid rgba(255,255,255,.25);color:#fff;z-index:3}
-.pill{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(16px,env(safe-area-inset-top)) + 66px);background:rgba(20,20,20,.72);padding:8px 20px;border-radius:24px;font-size:17px;white-space:nowrap;z-index:3}
-.pill.sm{position:static;transform:none;font-size:16px;padding:6px 18px;margin:0 auto 12px;width:max-content}
+.ctop{position:absolute;left:10px;right:10px;top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:6px;z-index:3}
+.cx{flex:0 0 auto;width:46px;height:46px;padding:0;border-radius:50%;background:rgba(40,40,40,.6);border:1px solid rgba(255,255,255,.25);color:#fff;z-index:3}
+.pill{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 76px);background:rgba(20,20,20,.62);padding:6px 16px;border-radius:20px;font-size:15px;white-space:nowrap;z-index:3}
+.pill.sm{font-size:13px;padding:4px 12px;top:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px)}
+.cam .pill{pointer-events:none;z-index:3}
 .cbot{position:absolute;left:0;right:0;bottom:0;padding:0 16px max(20px,env(safe-area-inset-bottom));z-index:3;background:linear-gradient(transparent,rgba(0,0,0,.45))}
-.crow{display:flex;justify-content:center;gap:22px;margin-bottom:14px}
-.rb{flex-direction:column;gap:4px;width:74px;min-height:0;padding:0;background:none;border:0;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
+.crow{display:flex;justify-content:flex-end;gap:4px}
+.rb{flex-direction:column;gap:2px;width:60px;min-height:0;padding:0;background:none;border:0;color:#fff;font-size:11px;text-shadow:0 1px 3px #000}
 .rb[aria-pressed=true] svg{background:rgba(31,170,90,.85)}
-.rb svg{width:58px;height:58px;padding:15px;border-radius:50%;background:rgba(120,90,60,.45);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(6px)}
+.rb svg{width:42px;height:42px;padding:10px;border-radius:50%;background:rgba(120,90,60,.45);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(6px)}
 .rb[aria-pressed=true] svg{background:#fff;color:#111}
 .srow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
 .shot{width:84px;height:84px;border-radius:50%;padding:0;background:#fff;border:5px solid rgba(255,255,255,.35);background-clip:padding-box;position:relative}
@@ -183,16 +189,18 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
   <div class="flash" id="camFlash"></div>
-  <button class="cx" id="camX" aria-label="閉じる"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <div class="pill" id="camMsg">書類を画面に入れてください</div>
-  <div class="cbot">
-    <div class="pill sm" id="camMode">文書</div>
+  <div class="ctop">
+    <button class="cx" id="camX" aria-label="閉じる"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="crow">
       <button class="rb" id="cFlash"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>ライト</span></button>
       <button class="rb" id="cFil"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><circle cx="9" cy="15" r="5"/><circle cx="15" cy="15" r="5"/></svg><span>フィルター</span></button>
       <button class="rb" id="cLock"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>位置固定</span></button>
       <button class="rb" id="cAuto"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg><span id="cAutoL">自動</span></button>
     </div>
+  </div>
+  <div class="pill" id="camMsg">書類を画面に入れてください</div>
+  <div class="pill sm" id="camMode">文書</div>
+  <div class="cbot">
     <div class="srow">
       <button class="cth" id="cThumb" aria-label="直前のページを確認"><img id="cThumbImg" alt="" hidden><b id="cCount">0</b></button>
       <button class="shot" id="cShot" aria-label="撮影"><i id="cRing"></i></button>
@@ -520,8 +528,8 @@ function tick(){
 // (iPhone の Safari で video 要素の表示が縦に伸びることがあるため)
 // ボタンやメッセージと重ならないよう、上のメッセージと下の操作パネルの間に映像を収める(枠の角を必ず触れるように)
 function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;
-  const cr=c.getBoundingClientRect(),top=Math.max(0,$('camMsg').getBoundingClientRect().bottom-cr.top+18),bot=Math.min(H,document.querySelector('.cbot').getBoundingClientRect().top-cr.top-18);
-  const aw=W-32,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
+  const cr=c.getBoundingClientRect(),top=Math.max(0,document.querySelector('.ctop').getBoundingClientRect().bottom-cr.top+14),bot=Math.min(H,document.querySelector('.cbot').getBoundingClientRect().top-cr.top-14);
+  const aw=W-24,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
 let paintOn=false;
 function paint(){if(!stream){paintOn=false;return}paintOn=true;const v=$('camV'),c=$('camP'),R=vidRect();
   if(R&&v.readyState>=2){const dpr=Math.min(2,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
