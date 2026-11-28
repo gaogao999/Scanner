@@ -733,7 +733,12 @@ async function saveOne(k,btn){
   const p=built[k];
   try{
     if(downloads){await downloads.save({filename:p.name,data:p.blob})}
-    else{const a=document.createElement('a');a.href=URL.createObjectURL(p.blob);a.download=p.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+    else{
+      // iPhone/Android: 共有シートで保存(「"ファイル"に保存」)。Safari が PDF をそのまま表示してしまうのを防ぐ
+      const f=new File([p.blob],p.name,{type:'application/pdf'});let cs=false;try{cs=!!(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]}))}catch(e){}
+      if(cs&&!btn.dataset.dl){try{await navigator.share({files:[f]})}catch(e){if(e&&e.name==='AbortError'){btn.textContent='保存';return}btn.dataset.dl='1';btn.textContent='ダウンロードで保存';return}}
+      else{// パソコン: ダウンロード(PDFとして開かれないよう octet-stream で渡す)
+        const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([p.blob],{type:'application/octet-stream'}));a.download=p.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}}
     markSaved(k);
   }catch(e){const c=e&&e.code;btn.textContent=c==='declined'?'もう一度保存':c==='rate_limited'?'少し待って再度':'保存';
     if(c==='host_unavailable')$('saveNote').textContent='このアプリ内では保存できません。ブラウザかパソコンで開いて保存してください。';
