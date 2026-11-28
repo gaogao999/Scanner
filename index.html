@@ -68,7 +68,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:10px;display:none}.bar.on{display:block}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 .cam{position:fixed;inset:0;background:#000;z-index:30;display:none;overflow:hidden;color:#fff}
 .cam.on{display:block}
-.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;right:auto;bottom:auto}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;opacity:.01}
 .cam .flash{z-index:2;pointer-events:none}
 .cam canvas{touch-action:none}
 .ctop{position:absolute;left:10px;right:10px;top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:6px;z-index:3}
@@ -186,6 +186,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
   <video id="camV" playsinline muted autoplay></video>
+  <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
   <div class="flash" id="camFlash"></div>
   <div class="ctop">
@@ -472,9 +473,9 @@ $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value
 /* 映像の本当の縦横サイズ。iPhone の Safari は videoWidth/videoHeight を実際と逆(横長)に報告することがあるので、
    実際にフレームを画像にして大きさを確かめる。設定で手動の入れ替えもできる */
 let trueDim=null,probing=false,probeAt=0;
-$('camV').addEventListener('resize',()=>{probeDim();lastBox='';setTimeout(placeVid,50)});addEventListener('resize',()=>{lastBox='';if(stream)placeVid()});
+$('camV').addEventListener('resize',()=>{probeDim()});
 async function probeDim(){const v=$('camV');if(probing||!v.videoWidth)return;probing=true;probeAt=Date.now();
-  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height){trueDim=[bm.width,bm.height];lastBox='';placeVid()}bm.close&&bm.close()}catch(e){}probing=false}
+  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height){trueDim=[bm.width,bm.height]}bm.close&&bm.close()}catch(e){}probing=false}
 function vdim(){const v=$('camV');let w=v.videoWidth,h=v.videoHeight;if(trueDim&&trueDim[0]*trueDim[1]>0){w=trueDim[0];h=trueDim[1]}if(S.swapDim)[w,h]=[h,w];return[w,h]}
 // 映像を本当の縦横比で縮小して canvas にする(書類検出用)
 function vframe(maxEdge){const v=$('camV'),[w,h]=vdim(),k=Math.min(1,maxEdge/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
@@ -545,11 +546,14 @@ function tick(){
 function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;
   const cr=c.getBoundingClientRect(),top=Math.max(0,document.querySelector('.ctop').getBoundingClientRect().bottom-cr.top+14),bot=Math.min(H,document.querySelector('.cbot').getBoundingClientRect().top-cr.top-14);
   const aw=W-24,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
-// 映像の表示: video 要素を本当の縦横比の矩形に置く(毎フレーム canvas に描くより軽い)
-let paintOn=false,lastBox='';
-function placeVid(){const R=vidRect();if(!R)return;const b=`${R.ox}|${R.oy}|${R.dw}|${R.dh}`;if(b===lastBox)return;lastBox=b;const v=$('camV');
-  v.style.left=R.ox+'px';v.style.top=R.oy+'px';v.style.width=R.dw+'px';v.style.height=R.dh+'px'}
-function paint(){paintOn=false;placeVid()}
+// 映像の表示: 撮影と同じフレームを canvas に描く(iPhone の Safari は video 要素の縦横比が実際とずれることがあり、
+// その表示で枠を合わせると撮影範囲がずれるため)。負荷を抑えるため約20コマ/秒・解像度控えめで描く
+let paintOn=false,lastPaint=0;
+function paint(t){if(!stream){paintOn=false;return}paintOn=true;
+  if(!t||t-lastPaint>=48){lastPaint=t||0;const v=$('camV'),c=$('camP'),R=vidRect();
+    if(R&&v.readyState>=2){const dpr=Math.min(1.5,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
+      const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,R.W,R.H);x.drawImage(v,R.ox,R.oy,R.dw,R.dh)}}
+  requestAnimationFrame(paint)}
 /* 位置固定の枠をカメラ画面で直接調整: 角をドラッグ、枠の内側をドラッグで全体を移動 */
 let ovMap=null,lkDrag=null;
 const ovPt=e=>{const r=$('camO').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -567,7 +571,7 @@ const lkEnd=()=>{if(!lkDrag)return;lkDrag=null;saveSet();armed=true;stableN=0;$(
 $('camO').addEventListener('pointerup',lkEnd);$('camO').addEventListener('pointercancel',lkEnd);
 function drawOv(){
   const ov=$('camO'),v=$('camV'),r=ov.getBoundingClientRect(),dpr=devicePixelRatio||1;ov.width=r.width*dpr;ov.height=r.height*dpr;const x=ov.getContext('2d');x.scale(dpr,dpr);
-  placeVid();const R=vidRect();if(!dispQ||!R)return;const cr=$('cam').getBoundingClientRect(),dw=R.dw,dh=R.dh,ox=R.ox+cr.left-r.left,oy=R.oy+cr.top-r.top;
+  const R=vidRect();if(!dispQ||!R)return;const cr=$('cam').getBoundingClientRect(),dw=R.dw,dh=R.dh,ox=R.ox+cr.left-r.left,oy=R.oy+cr.top-r.top;
   x.beginPath();dispQ.forEach(([u,w2],i)=>{const px=ox+u*dw,py=oy+w2*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();
   const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();ovMap={ox,oy,dw,dh};
   if(locked())for(const[u,w2]of dispQ){x.beginPath();x.arc(ox+u*dw,oy+w2*dh,13,0,7);x.fillStyle='rgba(31,170,90,.35)';x.fill();x.lineWidth=3;x.strokeStyle='#1faa5a';x.stroke()}
