@@ -498,16 +498,29 @@ function detectQuad(src){
     return tot/4*0.5+mn*0.5};
   // 枠の内側がどれだけ書類(背景色でない所)で埋まっているか。机が三角に入り込んだ枠は低くなる
   const fillQ=q=>{let f=0,c=0;for(let i=1;i<14;i++)for(let j=1;j<14;j++){const u=i/14,v=j/14,x=(1-u)*(1-v)*q[0][0]+u*(1-v)*q[1][0]+u*v*q[2][0]+(1-u)*v*q[3][0],y=(1-u)*(1-v)*q[0][1]+u*(1-v)*q[1][1]+u*v*q[2][1]+(1-u)*v*q[3][1];c++;f+=fgAt(x,y)}return f/c};
+  // 紙らしさ(明るく色味が薄い)。辺の内側が紙で外側が紙でない(木目・床・影)ほど良い
+  const Ls=[];for(let i=0;i<n;i+=5)Ls.push(Lc[i]);Ls.sort((a,b)=>a-b);const Lhi=Ls[Math.floor(Ls.length*0.9)]||200;
+  const isP=i=>Lc[i]>Lhi*0.72&&Math.hypot(Ac[i],Bc[i])<Math.max(22,Lc[i]*0.16)?1:0;
+  const paperEdge=q=>{const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;let tot=0,mn=1;
+    for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;let nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;if(nx*((a[0]+b[0])/2-cx)+ny*((a[1]+b[1])/2-cy)<0){nx=-nx;ny=-ny}
+      let pi=0,po=0,ci=0,co=0;
+      for(let j=1;j<20;j++){const f=j/20,px=a[0]+(b[0]-a[0])*f,py=a[1]+(b[1]-a[1])*f;
+        for(const o of [3,5,7]){let x=Math.round(px-nx*o),y=Math.round(py-ny*o);if(x>=0&&y>=0&&x<w&&y<h){pi+=isP(y*w+x);ci++}
+          x=Math.round(px+nx*o);y=Math.round(py+ny*o);if(x>=0&&y>=0&&x<w&&y<h){po+=1-isP(y*w+x);co++}}}
+      const v=((ci?pi/ci:0.5)+(co?po/co:0.5))/2;tot+=v;if(v<mn)mn=v}
+    return tot/4*0.5+mn*0.5};
+  // 枠の内側の紙らしさ(本のページは大部分が白っぽい。表紙・机・別の物は低い)
+  const paperFill=q=>{let f=0,c=0;for(let i=1;i<16;i++)for(let j=1;j<16;j++){const u=i/16,v=j/16,x=Math.round((1-u)*(1-v)*q[0][0]+u*(1-v)*q[1][0]+u*v*q[2][0]+(1-u)*v*q[3][0]),y=Math.round((1-u)*(1-v)*q[0][1]+u*(1-v)*q[1][1]+u*v*q[2][1]+(1-u)*v*q[3][1]);if(x<0||y<0||x>=w||y>=h)continue;c++;f+=isP(y*w+x)}return c?f/c:0};
   // 画像の四隅に張り付いた枠(=画面全体)は書類とみなさない
   const hugs=q=>[[0,0],[w,0],[w,h],[0,h]].every((p,i)=>Math.hypot(q[i][0]-p[0],q[i][1]-p[1])<Math.max(w,h)*0.04);
-  const FW=0.3,TIE=0.008;let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;let sc=0.3*support(c.q)+0.55*agree(c.q)+0.15*contrast(c.q)+0.25*Math.sqrt(area(c.q)/n)+FW*fillQ(c.q);
-    // 画面の端に角が2つ以上ある枠は、背景や机を巻き込んだ可能性が高いので減点
-    {const e=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e||p[1]<e||p[0]>w-e||p[1]>h-e).length;if(nb>=2)sc-=0.15*nb}
-    if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.25*Math.max(0,1-dq/0.15)}
+  const TIE=0.004;let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;// 重みは実写サンプルとその加工画像・合成画像で合格率が最も高くなるよう求めた値
+    const e0=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e0||p[1]<e0||p[0]>w-e0||p[1]>h-e0).length;
+    let sc=0.336*support(c.q)+0.017*agree(c.q)+0.215*contrast(c.q)+0.086*paperEdge(c.q)+0.05*paperFill(c.q)+0.297*Math.sqrt(area(c.q)/n)-0.007*(nb>=2?nb:0);
+    if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.08*Math.max(0,1-dq/0.15)}
     c._sc=sc;if(sc>bsc){bsc=sc;best2=c}}
   // ほぼ同点なら、余計なもの(机・別の紙)を含みにくい小さい方を選ぶ
   if(best2){let ba=area(best2.q);for(const c of all){if(c&&c._sc!==undefined&&c._sc>=bsc-TIE&&area(c.q)<ba){ba=area(c.q);best2=c}}}
-  if(!best2||bsc<0.35)return null;
+  if(!best2||bsc<0.3)return null;
   // 仕上げ: 各辺を、すぐ近く(2%以内)の輪郭画素に当てはめ直す(向きの合う輪郭だけを使う)
   {const q=best2.q,R=Math.max(3,Math.max(w,h)*0.02),cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4,L2=[];let ok=true;
     for(let k=0;k<4&&ok;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;let nx=-uy,ny=ux;
