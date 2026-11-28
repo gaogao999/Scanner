@@ -475,7 +475,9 @@ $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value
 let trueDim=null,probing=false,probeAt=0;
 $('camV').addEventListener('resize',()=>{probeDim()});
 async function probeDim(){const v=$('camV');if(probing||!v.videoWidth)return;probing=true;probeAt=Date.now();
-  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height){trueDim=[bm.width,bm.height]}bm.close&&bm.close()}catch(e){}probing=false}
+  // 縦横比だけ分かればよいので小さく作る(幅だけ指定すると高さは比率どおり)。失敗したら原寸で
+  try{let bm;try{bm=await createImageBitmap(v,{resizeWidth:96,resizeQuality:'low'});const r=bm.height/bm.width,big=Math.max(v.videoWidth,v.videoHeight),sm=Math.min(v.videoWidth,v.videoHeight);
+      trueDim=r>1?[sm,big]:[big,sm]}catch(e){bm=await createImageBitmap(v);trueDim=[bm.width,bm.height]}bm&&bm.close&&bm.close()}catch(e){}probing=false}
 function vdim(){const v=$('camV');let w=v.videoWidth,h=v.videoHeight;if(trueDim&&trueDim[0]*trueDim[1]>0){w=trueDim[0];h=trueDim[1]}if(S.swapDim)[w,h]=[h,w];return[w,h]}
 // 映像を本当の縦横比で縮小して canvas にする(書類検出用)
 function vframe(maxEdge){const v=$('camV'),[w,h]=vdim(),k=Math.min(1,maxEdge/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
@@ -518,7 +520,7 @@ function tick(){
   const v=$('camV');if(!v.videoWidth||shooting)return;
   // 画面の動き(前のフレームとの差)
   const fr=vframe(480),sg=sig(fr);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
-  if(Date.now()-probeAt>15000)probeDim();
+  if(Date.now()-probeAt>1000)probeDim();
   {const ri=resInfo();if(ri!==camRes){camRes=ri;camUI()}}
   if(lockMismatch()){lastQ=dispQ=null;stableN=0;$('camMsg').textContent='枠を固定したときと本体の向きが違います。向きを戻すか、枠を合わせ直してください';$('cRing').classList.remove('on');drawOv();return}
   if(locked()){
@@ -548,11 +550,14 @@ function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight
   const aw=W-24,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
 // 映像の表示: 撮影と同じフレームを canvas に描く(iPhone の Safari は video 要素の縦横比が実際とずれることがあり、
 // その表示で枠を合わせると撮影範囲がずれるため)。負荷を抑えるため約20コマ/秒・解像度控えめで描く
-let paintOn=false,lastPaint=0;
+let paintOn=false,lastPaint=0;const offP=document.createElement('canvas');
 function paint(t){if(!stream){paintOn=false;return}paintOn=true;
   if(!t||t-lastPaint>=48){lastPaint=t||0;const v=$('camV'),c=$('camP'),R=vidRect();
     if(R&&v.readyState>=2){const dpr=Math.min(1.5,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
-      const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,R.W,R.H);x.drawImage(v,R.ox,R.oy,R.dw,R.dh)}}
+      // 撮影と同じ描き方(原点に、画像全体を同じ縦横比で)で縮小画像を作ってから画面に置く
+      const ow=Math.max(1,Math.round(R.dw*dpr)),oh=Math.max(1,Math.round(R.dh*dpr));if(offP.width!==ow||offP.height!==oh){offP.width=ow;offP.height=oh}
+      offP.getContext('2d').drawImage(v,0,0,ow,oh);
+      const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,cw,ch);x.drawImage(offP,Math.round(R.ox*dpr),Math.round(R.oy*dpr))}}
   requestAnimationFrame(paint)}
 /* 位置固定の枠をカメラ画面で直接調整: 角をドラッグ、枠の内側をドラッグで全体を移動 */
 let ovMap=null,lkDrag=null;
