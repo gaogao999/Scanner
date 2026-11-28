@@ -518,7 +518,10 @@ function tick(){
 // 撮影される範囲がすべて見えるよう、映像を画面内に収めて配置する(object-fit に頼らず直接計算)
 // 映像の表示位置(撮影される画像全体が画面に収まる矩形)。プレビューは video 要素ではなく、撮影と同じフレームを canvas に描く
 // (iPhone の Safari で video 要素の表示が縦に伸びることがあるため)
-function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;const[vw,vh]=vdim(),s=Math.min(W/vw,H/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh,W,H}}
+// ボタンやメッセージと重ならないよう、上のメッセージと下の操作パネルの間に映像を収める(枠の角を必ず触れるように)
+function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;
+  const cr=c.getBoundingClientRect(),top=Math.max(0,$('camMsg').getBoundingClientRect().bottom-cr.top+18),bot=Math.min(H,document.querySelector('.cbot').getBoundingClientRect().top-cr.top-18);
+  const aw=W-32,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
 let paintOn=false;
 function paint(){if(!stream){paintOn=false;return}paintOn=true;const v=$('camV'),c=$('camP'),R=vidRect();
   if(R&&v.readyState>=2){const dpr=Math.min(2,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
