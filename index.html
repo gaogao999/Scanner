@@ -168,6 +168,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
         <input type="number" id="sNo" min="1" step="1" inputmode="numeric"></label>
       <label class="chk"><input type="checkbox" id="sReview"> 撮影後に確認画面(調整・フィルター・回転・削除・撮り直し)を出す</label>
       <label class="chk"><input type="checkbox" id="sAuto"> 撮影時に書類を自動で検出して切り抜く</label>
+      <label class="chk"><input type="checkbox" id="sSound"> 撮影時にシャッター音を鳴らす(マナーモードでも鳴ります)</label>
       <label class="chk"><input type="checkbox" id="sBlank"> 白紙ページを保存時に除外する</label>
       <label>容量の警告(端末の空き容量に対して)
         <select id="sWarn"><option value="0.7">70% 使用で警告</option><option value="0.85">85% 使用で警告</option></select></label>
@@ -223,7 +224,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null};
+const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -448,7 +449,21 @@ const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none
 const locked=()=>!!(S.lock&&S.refQ);
 function camUI(){$('camMode').textContent=(locked()?'位置固定 · ':'')+FN[S.filter]+(camRes?' · '+camRes:'');$('cLock').setAttribute('aria-pressed',locked());$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
   const p=pages[pages.length-1];if(p){$('cThumbImg').src=thumbURL(p);$('cThumbImg').hidden=false}}
+/* シャッター音(Web Audio で合成。iOS はタップ操作の中で一度鳴らして許可を得る) */
+let actx=null;
+function unlockAudio(){try{if(!S.sound)return;
+  // マナーモード(消音スイッチ)でも鳴らす(Safari 16.4+)
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  if(!actx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;actx=new AC()}
+  if(actx.state==='suspended')actx.resume();const b=actx.createBuffer(1,1,22050),s=actx.createBufferSource();s.buffer=b;s.connect(actx.destination);s.start(0)}catch(e){}}
+function shutterSound(){try{if(!S.sound||!actx)return;if(actx.state==='suspended')actx.resume();
+  const t=actx.currentTime,sr=actx.sampleRate,len=Math.floor(sr*0.05),buf=actx.createBuffer(1,len,sr),d=buf.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);
+  // 「カシャ」: 高めの短いノイズ2回
+  [[0,3200,0.9],[0.075,2200,0.7]].forEach(([dt,f,g])=>{const src=actx.createBufferSource(),bp=actx.createBiquadFilter(),gn=actx.createGain();
+    src.buffer=buf;bp.type='bandpass';bp.frequency.value=f;bp.Q.value=0.8;gn.gain.value=g;src.connect(bp);bp.connect(gn);gn.connect(actx.destination);src.start(t+dt)})}catch(e){}}
 async function openCam(){
+  unlockAudio();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
   catch(e){stream=null;liveOK=false;$('shutSub').textContent='この画面ではライブカメラを使えません。もう一度押すと端末のカメラが開きます';return false}
   const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}
@@ -491,7 +506,7 @@ function drawOv(){
 async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
   const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
-  const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
+  const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');shutterSound();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
   capQ=q||detectQuad(c);capSig=sig(v);armed=false;stableN=0;$('camMsg').textContent='撮影しました';
   // 対応端末(Android Chrome など)では動画フレームより高解像度の静止画を撮る
   let blob=null,q0=capQ;
@@ -499,7 +514,7 @@ async function shoot(q){
     if(bm.width>c.width){blob=ph;if(Math.abs(bm.width/bm.height-c.width/c.height)>0.02)q0=null}bm.close&&bm.close()}}catch(e){}
   if(!blob)blob=await toBlob(c,0.95);shooting=false;await addBlob(blob,q0);camUI();
 }
-$('cShot').onclick=()=>shoot(locked()?S.refQ:lastQ);
+$('cShot').onclick=()=>{unlockAudio();shoot(locked()?S.refQ:lastQ)};
 $('cLock').onclick=()=>{
   if(locked()){S.lock=false;saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。書類を自動で検出します';return}
   const lp=pages[pages.length-1],q=dispQ||(lp&&JSON.stringify(lp.q)!==JSON.stringify(FULL)?lp.q:null);
@@ -716,6 +731,7 @@ const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]
 bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','q',1);bind('sWarn','warn',1);
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
+$('sSound').checked=S.sound;$('sSound').onchange=e=>{S.sound=e.target.checked;saveSet();if(S.sound){unlockAudio();shutterSound()}};
 $('sBlank').checked=S.blank;$('sBlank').onchange=e=>{S.blank=e.target.checked;saveSet()};
 $('tTitle').value=S.title;$('tTitle').oninput=e=>{S.title=e.target.value;saveSet();showNext();if(built.length){built=[];$('parts').innerHTML='';$('saveNote').textContent='タイトルが変わったので、もう一度「PDFで保存」を押してください。'}};
 $('sNo').onchange=e=>{const v=Math.max(1,Math.floor(+e.target.value||1));NO[baseName()]=v-1;saveSet();showNext()};
