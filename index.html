@@ -188,6 +188,8 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
       <label class="chk"><input type="checkbox" id="sSwap"> カメラ映像の縦横を入れ替える(映像が伸びたり、つぶれたりする場合)</label>
       <label class="chk"><input type="checkbox" id="sSound"> 撮影時にシャッター音を鳴らす(マナーモードでも鳴ります)</label>
       <label class="chk"><input type="checkbox" id="sAutoLock"> 最初の数枚が同じ位置なら自動で位置固定する</label>
+      <label>位置固定中の自動調整(固定した枠からどこまで合わせ直すか)
+        <select id="sRange"><option value="0">しない(完全に固定)</option><option value="0.08">狭い ±8%</option><option value="0.12">標準 ±12%(おすすめ)</option><option value="0.16">広い ±16%</option></select></label>
       <label class="chk"><input type="checkbox" id="sBlank"> 白紙ページを保存時に除外する</label>
       <label>容量の警告(端末の空き容量に対して)
         <select id="sWarn"><option value="0.7">70% 使用で警告</option><option value="0.85">85% 使用で警告</option></select></label>
@@ -256,7 +258,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true};
+const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -560,7 +562,9 @@ function detectQuad(src){
   if(pr)all.push({q:pr.map(([x,y])=>[x*w,y*h]),score:0,fromPrior:1});
   const KEEP=25;
   // まず軽い評価(輪郭への沿い方と大きさ)で上位に絞ってから、重い評価をかける
-  const pool=all.filter(c=>c&&!hugs(c.q));for(const c of pool)c._pre=support(c.q)+0.5*Math.sqrt(area(c.q)/n);pool.sort((a,b)=>b._pre-a._pre);all.length=0;all.push(...pool.slice(0,KEEP));{const pc=pool.find(c=>c.fromPrior);if(pc&&!all.includes(pc))all.push(pc)}
+  // 範囲つき位置固定: 固定した枠から四隅が lkB 以上離れた候補は使わない
+  const lkB=pr&&detectQuad.band>0?detectQuad.band:0,inBand=q=>!lkB||Math.max(...q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])))<=lkB;
+  const pool=all.filter(c=>c&&!hugs(c.q)&&inBand(c.q));for(const c of pool)c._pre=support(c.q)+0.5*Math.sqrt(area(c.q)/n);pool.sort((a,b)=>b._pre-a._pre);all.length=0;all.push(...pool.slice(0,KEEP));{const pc=pool.find(c=>c.fromPrior);if(pc&&!all.includes(pc))all.push(pc)}
   const TIE=0.004;let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;// 重みは実写サンプルとその加工画像・合成画像で合格率が最も高くなるよう求めた値
     const e0=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e0||p[1]<e0||p[0]>w-e0||p[1]>h-e0).length;
     const C=contrast(c.q),PE=paperEdge(c.q),PF=paperFill(c.q);
@@ -595,7 +599,7 @@ async function prep(blob,q0){
   if(blob instanceof HTMLCanvasElement&&Math.max(blob.width,blob.height)<=4100)c=blob; // カメラの撮影画像はそのまま使う(読み直し・縮小しない)
   else{const bm=await bitmap(blob),sc=Math.min(1,4100/Math.max(bm.width,bm.height));
     c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close()}
-  let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
+  let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?lockQ(c):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
   return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice()),c};
 }
 async function addOne(blob,q0){
@@ -628,6 +632,10 @@ let prevSig=null,camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null
 const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none:'元の色'},FL=['doc','bw','gray','enhance','none'];
 const locked=()=>!!(S.lock&&S.refQ);
 // 自動の位置固定: 新しいファイルの最初は毎回検出し、続けて3枚ほぼ同じ位置(四隅のずれ3%以内)ならその平均で固定する
+// 位置固定中: 固定した枠の周り(±S.lockRange)の中でだけ書類を検出し直す。見つからなければ固定した枠を使う
+function detectInRange(c){const pr=detectQuad.prior;detectQuad.prior=S.refQ.map(a=>a.slice());detectQuad.band=S.lockRange;
+  try{const q=detectQuad(c);return q&&qd(q,S.refQ)<=S.lockRange*1.3?q:null}catch(e){return null}finally{detectQuad.prior=pr;detectQuad.band=0}}
+const lockQ=c=>S.lockRange>0?(detectInRange(c)||S.refQ.map(a=>a.slice())):S.refQ.map(a=>a.slice());
 const AL_N=3,AL_TOL=0.03;let alQs=[],alOff=false;
 function resetLock(){S.lock=false;alQs=[];alOff=false;detectQuad.prior=null;saveSet()}
 function autoLockFeed(q){
@@ -637,7 +645,7 @@ function autoLockFeed(q){
   if(alQs.length<AL_N||!alQs.every(a=>alQs.every(b=>qd(a,b)<=AL_TOL)))return;
   S.refQ=[0,1,2,3].map(i=>[0,1].map(k=>alQs.reduce((t,a)=>t+a[i][k],0)/AL_N));S.refDim=vdim();S.lock=true;alQs=[];saveSet();camUI();
   const t=$('camToast');t.textContent='位置がそろったので自動で固定しました。枠はドラッグで調整、「位置固定」で解除';t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,5000)}
-function camUI(){$('camMode').textContent=(locked()?'位置固定 · ':'')+FN[S.filter]+(camRes?' · '+camRes:'');$('cLock').setAttribute('aria-pressed',locked());$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
+function camUI(){$('camMode').textContent=(locked()?(S.lockRange>0?`位置固定±${Math.round(S.lockRange*100)}% · `:'位置固定 · '):'')+FN[S.filter]+(camRes?' · '+camRes:'');$('cLock').setAttribute('aria-pressed',locked());$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
   const p=pages[pages.length-1];if(p){$('cThumbImg').src=thumbURL(p);$('cThumbImg').hidden=false}}
 /* シャッター音(Web Audio で合成。iOS はタップ操作の中で一度鳴らして許可を得る) */
 let actx=null;
@@ -673,7 +681,7 @@ function tick(){
   {const ri=resInfo();if(ri!==camRes){camRes=ri;camUI()}}
   if(lockMismatch()){lastQ=dispQ=null;stableN=0;$('camMsg').textContent='枠を固定したときと本体の向きが違います。向きを戻すか、枠を合わせ直してください';$('cRing').classList.remove('on');drawOv();return}
   if(locked()){
-    // 位置固定: 書類の検出は使わず、前回合わせた範囲で撮る。ページをめくって(画面が大きく変化して)、止まったら撮影
+    // 位置固定: プレビュー中は検出せず固定した枠を表示する(撮影時に、設定した範囲内で合わせ直す)。ページをめくって(画面が大きく変化して)、止まったら撮影
     const q=S.refQ;lastQ=dispQ=q;nullN=0;stableN=lkDrag?0:motion<4?stableN+1:0;
     if(!armed&&capSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-capSig[i]);if(df/576>12)armed=true}
     $('camMsg').textContent=!armed?'次のページをめくってください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'ページが止まると撮影します'):'シャッターを押してください';
@@ -728,13 +736,15 @@ function drawOv(){
   const R=vidRect();if(!dispQ||!R)return;const cr=$('cam').getBoundingClientRect(),dw=R.dw,dh=R.dh,ox=R.ox+cr.left-r.left,oy=R.oy+cr.top-r.top;
   x.beginPath();dispQ.forEach(([u,w2],i)=>{const px=ox+u*dw,py=oy+w2*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();
   const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();ovMap={ox,oy,dw,dh};
+  if(locked()&&S.lockRange>0){const cx=dispQ.reduce((t,p)=>t+p[0],0)/4,cy=dispQ.reduce((t,p)=>t+p[1],0)/4;x.save();x.setLineDash([6,5]);x.lineWidth=1.5;x.strokeStyle='rgba(255,255,255,.75)';
+    for(const sg of [1,-1]){x.beginPath();dispQ.forEach(([u,w2],i)=>{const l=Math.hypot(u-cx,w2-cy)||1,k=Math.min(S.lockRange,l*0.9)*sg/l,px=ox+(u+(u-cx)*k)*dw,py=oy+(w2+(w2-cy)*k)*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();x.stroke()}x.restore()}
   if(locked())for(const[u,w2]of dispQ){x.beginPath();x.arc(ox+u*dw,oy+w2*dh,13,0,7);x.fillStyle='rgba(31,170,90,.35)';x.fill();x.lineWidth=3;x.strokeStyle='#1faa5a';x.stroke()}
 }
 async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
   const[VW,VH]=vdim(),c=document.createElement('canvas');c.width=VW;c.height=VH;c.getContext('2d').drawImage(v,0,0,VW,VH);
   const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');shutterSound();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
-  const wasLocked=locked();capQ=q||detectQuad(c);capSig=sig(c);if(capQ)detectQuad.prior=capQ.map(a=>a.slice());armed=false;stableN=0;$('camMsg').textContent='撮影しました';
+  const wasLocked=locked();capQ=wasLocked?lockQ(c):(q||detectQuad(c));capSig=sig(c);if(capQ)detectQuad.prior=capQ.map(a=>a.slice());armed=false;stableN=0;$('camMsg').textContent='撮影しました';
   // 対応端末(Android Chrome など)では動画フレームより高解像度の静止画を撮る
   let blob=null,q0=capQ;
   try{if(window.ImageCapture&&stream){const ph=await new ImageCapture(stream.getVideoTracks()[0]).takePhoto();const bm=await createImageBitmap(ph);
@@ -1027,6 +1037,7 @@ bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
 $('sSwap').checked=!!S.swapDim;$('sSwap').onchange=e=>{S.swapDim=e.target.checked;saveSet()};
+$('sRange').value=String(S.lockRange);$('sRange').onchange=e=>{S.lockRange=parseFloat(e.target.value)||0;saveSet();camUI()};
 $('sAutoLock').checked=S.autoLock;$('sAutoLock').onchange=e=>{S.autoLock=e.target.checked;saveSet()};
 $('sSound').checked=S.sound;$('sSound').onchange=e=>{S.sound=e.target.checked;saveSet();if(S.sound){unlockAudio();shutterSound()}};
 $('sBlank').checked=S.blank;$('sBlank').onchange=e=>{S.blank=e.target.checked;saveSet()};
