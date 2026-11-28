@@ -65,7 +65,8 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .cam{position:fixed;inset:0;background:#000;z-index:30;display:none;overflow:hidden;color:#fff}
 .cam.on{display:block}
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:fill;right:auto;bottom:auto}
-.cam .flash{z-index:2}
+.cam .flash{z-index:2;pointer-events:none}
+.cam canvas{touch-action:none}
 .cx{position:absolute;left:16px;top:max(16px,env(safe-area-inset-top));width:52px;height:52px;padding:0;border-radius:50%;background:rgba(40,40,40,.6);border:1px solid rgba(255,255,255,.25);color:#fff;z-index:3}
 .pill{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(16px,env(safe-area-inset-top)) + 66px);background:rgba(20,20,20,.72);padding:8px 20px;border-radius:24px;font-size:17px;white-space:nowrap;z-index:3}
 .pill.sm{position:static;transform:none;font-size:16px;padding:6px 18px;margin:0 auto 12px;width:max-content}
@@ -481,7 +482,7 @@ function tick(){
   const sg=sig(v);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
   if(locked()){
     // 位置固定: 書類の検出は使わず、前回合わせた範囲で撮る。ページをめくって(画面が大きく変化して)、止まったら撮影
-    const q=S.refQ;lastQ=dispQ=q;nullN=0;stableN=motion<4?stableN+1:0;
+    const q=S.refQ;lastQ=dispQ=q;nullN=0;stableN=lkDrag?0:motion<4?stableN+1:0;
     if(!armed&&capSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-capSig[i]);if(df/576>12)armed=true}
     $('camMsg').textContent=!armed?'次のページをめくってください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'ページが止まると撮影します'):'シャッターを押してください';
     $('cRing').classList.toggle('on',armed&&S.autoShot&&stableN>=2);drawOv();
@@ -501,11 +502,27 @@ function tick(){
 function fitVid(){const v=$('camV'),c=$('cam');if(!v.videoWidth||!c.clientWidth)return;const W=c.clientWidth,H=c.clientHeight,s=Math.min(W/v.videoWidth,H/v.videoHeight),dw=v.videoWidth*s,dh=v.videoHeight*s;
   v.style.width=dw+'px';v.style.height=dh+'px';v.style.left=(W-dw)/2+'px';v.style.top=(H-dh)/2+'px'}
 $('camV').addEventListener('loadedmetadata',fitVid);$('camV').addEventListener('resize',fitVid);addEventListener('resize',()=>{if(stream)fitVid()});
+/* 位置固定の枠をカメラ画面で直接調整: 角をドラッグ、枠の内側をドラッグで全体を移動 */
+let ovMap=null,lkDrag=null;
+const ovPt=e=>{const r=$('camO').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const inQuad=(p,P)=>{let s0=0;for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4],c=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);if(!c)continue;if(!s0)s0=Math.sign(c);else if(Math.sign(c)!==s0)return false}return true};
+$('camO').addEventListener('pointerdown',e=>{if(!locked()||!ovMap)return;const m=ovMap,p=ovPt(e),P=S.refQ.map(([u,v])=>[m.ox+u*m.dw,m.oy+v*m.dh]);
+  // 角の近く(ボタンに隠れていても枠の外側を触れば近い角をつかめる)
+  let k=-1,bd=1e9;P.forEach((q,i)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;k=i}});
+  const inside=inQuad(p,P);if(inside?bd>48:bd>120)k=-1;if(k<0&&!inside)return;lkDrag={k,p,q0:S.refQ.map(a=>a.slice())};$('camO').setPointerCapture(e.pointerId);e.preventDefault();$('camMsg').textContent=k<0?'枠を移動しています':'角を合わせています'});
+$('camO').addEventListener('pointermove',e=>{if(!lkDrag||!ovMap)return;const m=ovMap,p=ovPt(e),du=(p[0]-lkDrag.p[0])/m.dw,dv=(p[1]-lkDrag.p[1])/m.dh,cl=v=>Math.min(1,Math.max(0,v));
+  if(lkDrag.k>=0){const q=lkDrag.q0[lkDrag.k];S.refQ[lkDrag.k]=[cl(q[0]+du),cl(q[1]+dv)]}
+  else{const Mu=1-Math.max(...lkDrag.q0.map(q=>q[0])),mv=-Math.min(...lkDrag.q0.map(q=>q[1])),Mv=1-Math.max(...lkDrag.q0.map(q=>q[1]));
+    const u2=Math.max(-Math.min(...lkDrag.q0.map(q=>q[0])),Math.min(Mu,du)),v2=Math.max(mv,Math.min(Mv,dv));S.refQ=lkDrag.q0.map(([u,v])=>[u+u2,v+v2])}
+  dispQ=S.refQ;stableN=0;drawOv()});
+const lkEnd=()=>{if(!lkDrag)return;lkDrag=null;saveSet();armed=true;stableN=0;$('camMsg').textContent='枠を調整しました'};
+$('camO').addEventListener('pointerup',lkEnd);$('camO').addEventListener('pointercancel',lkEnd);
 function drawOv(){
   const ov=$('camO'),v=$('camV'),r=ov.getBoundingClientRect(),dpr=devicePixelRatio||1;ov.width=r.width*dpr;ov.height=r.height*dpr;const x=ov.getContext('2d');x.scale(dpr,dpr);
   if(!dispQ||!v.videoWidth)return;fitVid();const vr=v.getBoundingClientRect(),dw=vr.width,dh=vr.height,ox=vr.left-r.left,oy=vr.top-r.top;
   x.beginPath();dispQ.forEach(([u,w2],i)=>{const px=ox+u*dw,py=oy+w2*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();
-  const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();
+  const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();ovMap={ox,oy,dw,dh};
+  if(locked())for(const[u,w2]of dispQ){x.beginPath();x.arc(ox+u*dw,oy+w2*dh,13,0,7);x.fillStyle='rgba(31,170,90,.35)';x.fill();x.lineWidth=3;x.strokeStyle='#1faa5a';x.stroke()}
 }
 async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
