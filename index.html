@@ -169,6 +169,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
         <input type="number" id="sNo" min="1" step="1" inputmode="numeric"></label>
       <label class="chk"><input type="checkbox" id="sReview"> 撮影後に確認画面(調整・フィルター・回転・削除・撮り直し)を出す</label>
       <label class="chk"><input type="checkbox" id="sAuto"> 撮影時に書類を自動で検出して切り抜く</label>
+      <label class="chk"><input type="checkbox" id="sSwap"> カメラ映像の縦横を入れ替える(映像が伸びたり、つぶれたりする場合)</label>
       <label class="chk"><input type="checkbox" id="sSound"> 撮影時にシャッター音を鳴らす(マナーモードでも鳴ります)</label>
       <label class="chk"><input type="checkbox" id="sBlank"> 白紙ページを保存時に除外する</label>
       <label>容量の警告(端末の空き容量に対して)
@@ -446,10 +447,18 @@ $('camIn').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let
 $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value=''};
 
 /* ---------- ライブカメラ(自動認識・自動撮影) ---------- */
-function resInfo(){const v=$('camV');let t=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=stream.getVideoTracks()[0].getSettings();if(st.width&&(st.width>st.height)!==(v.videoWidth>v.videoHeight))t+=` (${st.width}×${st.height})`}catch(e){}return t}
+/* 映像の本当の縦横サイズ。iPhone の Safari は videoWidth/videoHeight を実際と逆(横長)に報告することがあるので、
+   実際にフレームを画像にして大きさを確かめる。設定で手動の入れ替えもできる */
+let trueDim=null,probing=false,probeAt=0;
+async function probeDim(){const v=$('camV');if(probing||!v.videoWidth)return;probing=true;probeAt=Date.now();
+  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height)trueDim=[bm.width,bm.height];bm.close&&bm.close()}catch(e){}probing=false}
+function vdim(){const v=$('camV');let w=v.videoWidth,h=v.videoHeight;if(trueDim&&trueDim[0]*trueDim[1]>0){w=trueDim[0];h=trueDim[1]}if(S.swapDim)[w,h]=[h,w];return[w,h]}
+// 映像を本当の縦横比で縮小して canvas にする(書類検出用)
+function vframe(maxEdge){const v=$('camV'),[w,h]=vdim(),k=Math.min(1,maxEdge/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
+function resInfo(){const v=$('camV'),[w,h]=vdim();let t=v.videoWidth?w+'×'+h+(w!==v.videoWidth?` (報告 ${v.videoWidth}×${v.videoHeight})`:''):'';try{const st=stream.getVideoTracks()[0].getSettings();if(st.width&&(st.width>st.height)!==(v.videoWidth>v.videoHeight))t+=` (${st.width}×${st.height})`}catch(e){}return t}
 // 固定した枠は、そのときの画像の縦横の向きでのみ有効(本体の向きが変わると枠の意味が変わる)
 const orient=(w,h)=>w>h?'L':'P';
-function lockMismatch(){const v=$('camV');return locked()&&S.refDim&&v.videoWidth&&orient(v.videoWidth,v.videoHeight)!==orient(S.refDim[0],S.refDim[1])}
+function lockMismatch(){const v=$('camV'),[w,h]=vdim();return locked()&&S.refDim&&v.videoWidth&&orient(w,h)!==orient(S.refDim[0],S.refDim[1])}
 let prevSig=null,camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null,armed=true,capQ=null,capSig=null,nullN=0,shooting=false,torch=false;
 const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none:'元の色'},FL=['doc','bw','gray','enhance','none'];
 const locked=()=>!!(S.lock&&S.refQ);
@@ -472,7 +481,7 @@ async function openCam(){
   unlockAudio();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
   catch(e){stream=null;liveOK=false;$('shutSub').textContent='この画面ではライブカメラを使えません。もう一度押すと端末のカメラが開きます';return false}
-  const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);
+  const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);trueDim=null;setTimeout(probeDim,300);
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   keepAwake(true);camRes=resInfo();
@@ -485,6 +494,7 @@ function tick(){
   const v=$('camV');if(!v.videoWidth||shooting)return;
   // 画面の動き(前のフレームとの差)
   const sg=sig(v);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
+  if(Date.now()-probeAt>2500)probeDim();
   {const ri=resInfo();if(ri!==camRes){camRes=ri;camUI()}}
   if(lockMismatch()){lastQ=dispQ=null;stableN=0;$('camMsg').textContent='枠を固定したときと本体の向きが違います。向きを戻すか、枠を合わせ直してください';$('cRing').classList.remove('on');drawOv();return}
   if(locked()){
@@ -494,7 +504,7 @@ function tick(){
     $('camMsg').textContent=!armed?'次のページをめくってください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'ページが止まると撮影します'):'シャッターを押してください';
     $('cRing').classList.toggle('on',armed&&S.autoShot&&stableN>=2);drawOv();
     if(armed&&S.autoShot&&stableN>=5)shoot(q);return}
-  let q=null;try{q=detectQuad(v)}catch(e){}
+  let q=null;try{q=detectQuad(vframe(640))}catch(e){}
   if(q){nullN=0;stableN=qd(q,lastQ)<0.025?stableN+1:0;lastQ=q;dispQ=dispQ?dispQ.map((p,i)=>[p[0]*0.5+q[i][0]*0.5,p[1]*0.5+q[i][1]*0.5]):q}
   else{nullN++;stableN=0;if(nullN>2){dispQ=null;lastQ=null}}
   // 撮影後は、書類が替わる(消える・動く・中身が変わる)まで次の自動撮影を待つ
@@ -508,7 +518,7 @@ function tick(){
 // 撮影される範囲がすべて見えるよう、映像を画面内に収めて配置する(object-fit に頼らず直接計算)
 // 映像の表示位置(撮影される画像全体が画面に収まる矩形)。プレビューは video 要素ではなく、撮影と同じフレームを canvas に描く
 // (iPhone の Safari で video 要素の表示が縦に伸びることがあるため)
-function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;const s=Math.min(W/v.videoWidth,H/v.videoHeight),dw=v.videoWidth*s,dh=v.videoHeight*s;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh,W,H}}
+function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;const[vw,vh]=vdim(),s=Math.min(W/vw,H/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh,W,H}}
 let paintOn=false;
 function paint(){if(!stream){paintOn=false;return}paintOn=true;const v=$('camV'),c=$('camP'),R=vidRect();
   if(R&&v.readyState>=2){const dpr=Math.min(2,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
@@ -538,7 +548,7 @@ function drawOv(){
 }
 async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
-  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  const[VW,VH]=vdim(),c=document.createElement('canvas');c.width=VW;c.height=VH;c.getContext('2d').drawImage(v,0,0,VW,VH);
   const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');shutterSound();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
   capQ=q||detectQuad(c);capSig=sig(v);armed=false;stableN=0;$('camMsg').textContent='撮影しました';
   // 対応端末(Android Chrome など)では動画フレームより高解像度の静止画を撮る
@@ -552,7 +562,7 @@ $('cLock').onclick=()=>{
   if(locked()){S.lock=false;saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。書類を自動で検出します';return}
   const lp=pages[pages.length-1],q=dispQ||(lp&&JSON.stringify(lp.q)!==JSON.stringify(FULL)?lp.q:null);
   if(!q){$('camMsg').textContent='先に1枚撮影して「調整」で範囲を合わせてから固定してください';return}
-  S.refQ=q.map(a=>a.slice());{const v=$('camV');S.refDim=[v.videoWidth,v.videoHeight]}S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
+  S.refQ=q.map(a=>a.slice());{S.refDim=vdim()}S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
 $('cAuto').onclick=()=>{S.autoShot=!S.autoShot;saveSet();camUI()};
 $('cFil').onclick=()=>{S.filter=FL[(FL.indexOf(S.filter)+1)%FL.length];$('sFilter').value=S.filter;saveSet();camUI()};
 $('cFlash').onclick=async()=>{const tr=stream&&stream.getVideoTracks()[0];if(!tr)return;torch=!torch;try{await tr.applyConstraints({advanced:[{torch}]})}catch(e){torch=false}$('cFlash').setAttribute('aria-pressed',torch)};
@@ -802,6 +812,7 @@ const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]
 bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','q',1);bind('sWarn','warn',1);
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
+$('sSwap').checked=!!S.swapDim;$('sSwap').onchange=e=>{S.swapDim=e.target.checked;saveSet()};
 $('sSound').checked=S.sound;$('sSound').onchange=e=>{S.sound=e.target.checked;saveSet();if(S.sound){unlockAudio();shutterSound()}};
 $('sBlank').checked=S.blank;$('sBlank').onchange=e=>{S.blank=e.target.checked;saveSet()};
 $('tTitle').value=S.title;$('tTitle').oninput=e=>{S.title=e.target.value;saveSet();showNext();if(built.length){built=[];$('parts').innerHTML='';$('saveNote').textContent='タイトルが変わったので、もう一度「PDFで保存」を押してください。'}};
