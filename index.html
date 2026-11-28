@@ -443,7 +443,7 @@ async function prep(blob,q0){
   else{const bm=await bitmap(blob),sc=Math.min(1,4100/Math.max(bm.width,bm.height));
     c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close()}
   let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
-  return{img:await toBlob(c,0.92),q:q||FULL.map(a=>a.slice()),c};
+  return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice()),c};
 }
 async function addOne(blob,q0){
   const{img,q,c}=await prep(blob,q0);
