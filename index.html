@@ -107,7 +107,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .ed .cv{overflow:hidden;user-select:none;-webkit-user-select:none}
 .ed .hint{color:#c9cdd2;text-align:center;font-size:13px;margin:0;min-height:20px}
 .tbar{display:flex;justify-content:space-around;background:#1c1e21;border-radius:28px;padding:6px;max-width:520px;width:100%;margin:0 auto}
-.tbar button{flex-direction:column;gap:2px;min-height:58px;background:none;border:0;font-size:13px;padding:0 10px}
+.tbar button{flex-direction:column;gap:2px;min-height:58px;background:none;border:0;font-size:12px;padding:0 6px}
 .chips,.adjbar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .chips button[aria-pressed=true]{background:#fff;color:#111}
 .ebot{display:flex;gap:8px;max-width:520px;width:100%;margin:0 auto}.ebot>button{flex:0 0 auto;padding:0 10px;font-size:14px}.ebot .primary{flex:0 0 auto}
@@ -220,6 +220,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
   <div class="adjbar" id="eAdjBar" hidden><button id="eAuto">自動検出</button><button id="eReset">全体</button><button id="eOrig">元画像</button><button class="primary" id="eAdjOk">OK</button></div>
   <div class="tbar" id="eBar">
     <button id="eAdj"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l13-2 2 14-15 1z"/><circle cx="5" cy="6" r="1.6" fill="currentColor"/><circle cx="18" cy="4" r="1.6" fill="currentColor"/><circle cx="20" cy="18" r="1.6" fill="currentColor"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/></svg><span>調整</span></button>
+    <button id="eDet"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 12l2 2 4-4"/></svg><span>自動検出</span></button>
     <button id="eFil"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><circle cx="9" cy="15" r="5"/><circle cx="15" cy="15" r="5"/></svg><span>フィルター</span></button>
     <button id="eRot"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="11" height="11" rx="1.5"/><path d="M13 4h3a4 4 0 0 1 4 4v2"/><path d="M18 8l2 2 2-2"/></svg><span>回転</span></button>
     <button id="eDel"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
@@ -706,6 +707,11 @@ $('eAdj').onclick=async()=>{if(!edImg)edImg=await bitmap(cur().img);edQ=cur().q.
 $('eOrig').onclick=async()=>{const p=cur();if(!p)return;const f=new File([p.img],`original_${editing+1}.jpg`,{type:'image/jpeg'});
   try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
+// 確認画面から1回で書類を検出し直して反映
+$('eDet').onclick=async()=>{const p=cur();if(!p)return;$('edHint').textContent='書類を検出しています…';
+  if(!edImg)edImg=await bitmap(p.img);const pr=detectQuad.prior;detectQuad.prior=null;let q=null;try{q=detectQuad(edImg)}catch(e){}detectQuad.prior=pr;
+  if(!q){$('edHint').textContent='書類の輪郭を見つけられませんでした。「調整」で四隅を合わせてください';return}
+  p.q=q;await refresh();savePage();$('edHint').textContent='書類を検出し直しました。ずれていれば「調整」で直せます'};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
 $('eAuto').onclick=()=>{const q=detectQuad(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
 $('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;S.lock=true;saveSet()}setMode('review');await refresh();savePage();
