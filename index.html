@@ -187,6 +187,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
       <label class="chk"><input type="checkbox" id="sAuto"> 撮影時に書類を自動で検出して切り抜く</label>
       <label class="chk"><input type="checkbox" id="sSwap"> カメラ映像の縦横を入れ替える(映像が伸びたり、つぶれたりする場合)</label>
       <label class="chk"><input type="checkbox" id="sSound"> 撮影時にシャッター音を鳴らす(マナーモードでも鳴ります)</label>
+      <label class="chk"><input type="checkbox" id="sAutoLock"> 最初の数枚が同じ位置なら自動で位置固定する</label>
       <label class="chk"><input type="checkbox" id="sBlank"> 白紙ページを保存時に除外する</label>
       <label>容量の警告(端末の空き容量に対して)
         <select id="sWarn"><option value="0.7">70% 使用で警告</option><option value="0.85">85% 使用で警告</option></select></label>
@@ -213,6 +214,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
     </div>
   </div>
   <div class="pill" id="camMsg">書類を画面に入れてください</div>
+  <div class="pill" id="camToast" hidden style="top:calc(max(10px,env(safe-area-inset-top)) + 118px);background:rgba(31,170,90,.92);white-space:normal;width:max-content;max-width:88%;text-align:center"></div>
   <div class="pill sm" id="camMode">文書</div>
   <div class="cbot">
     <div class="srow">
@@ -254,7 +256,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true};
+const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -625,6 +627,16 @@ function lockMismatch(){const v=$('camV'),[w,h]=vdim();return locked()&&S.refDim
 let prevSig=null,camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null,armed=true,capQ=null,capSig=null,nullN=0,shooting=false,torch=false;
 const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none:'元の色'},FL=['doc','bw','gray','enhance','none'];
 const locked=()=>!!(S.lock&&S.refQ);
+// 自動の位置固定: 新しいファイルの最初は毎回検出し、続けて3枚ほぼ同じ位置(四隅のずれ3%以内)ならその平均で固定する
+const AL_N=3,AL_TOL=0.03;let alQs=[],alOff=false;
+function resetLock(){S.lock=false;alQs=[];alOff=false;detectQuad.prior=null;saveSet()}
+function autoLockFeed(q){
+  if(!S.autoLock||alOff||locked())return;
+  if(!q){alQs=[];return}
+  alQs.push(q.map(a=>a.slice()));if(alQs.length>AL_N)alQs.shift();
+  if(alQs.length<AL_N||!alQs.every(a=>alQs.every(b=>qd(a,b)<=AL_TOL)))return;
+  S.refQ=[0,1,2,3].map(i=>[0,1].map(k=>alQs.reduce((t,a)=>t+a[i][k],0)/AL_N));S.refDim=vdim();S.lock=true;alQs=[];saveSet();camUI();
+  const t=$('camToast');t.textContent='位置がそろったので自動で固定しました。枠はドラッグで調整、「位置固定」で解除';t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,5000)}
 function camUI(){$('camMode').textContent=(locked()?'位置固定 · ':'')+FN[S.filter]+(camRes?' · '+camRes:'');$('cLock').setAttribute('aria-pressed',locked());$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
   const p=pages[pages.length-1];if(p){$('cThumbImg').src=thumbURL(p);$('cThumbImg').hidden=false}}
 /* シャッター音(Web Audio で合成。iOS はタップ操作の中で一度鳴らして許可を得る) */
@@ -722,16 +734,17 @@ async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
   const[VW,VH]=vdim(),c=document.createElement('canvas');c.width=VW;c.height=VH;c.getContext('2d').drawImage(v,0,0,VW,VH);
   const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');shutterSound();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
-  capQ=q||detectQuad(c);capSig=sig(c);if(capQ)detectQuad.prior=capQ.map(a=>a.slice());armed=false;stableN=0;$('camMsg').textContent='撮影しました';
+  const wasLocked=locked();capQ=q||detectQuad(c);capSig=sig(c);if(capQ)detectQuad.prior=capQ.map(a=>a.slice());armed=false;stableN=0;$('camMsg').textContent='撮影しました';
   // 対応端末(Android Chrome など)では動画フレームより高解像度の静止画を撮る
   let blob=null,q0=capQ;
   try{if(window.ImageCapture&&stream){const ph=await new ImageCapture(stream.getVideoTracks()[0]).takePhoto();const bm=await createImageBitmap(ph);
     if(bm.width>c.width){blob=ph;if(Math.abs(bm.width/bm.height-c.width/c.height)>0.02)q0=null}bm.close&&bm.close()}}catch(e){}
   if(!blob)blob=c;shooting=false;await addBlob(blob,q0);camUI();
+  if(!wasLocked)autoLockFeed(capQ);
 }
 $('cShot').onclick=()=>{unlockAudio();shoot(locked()?S.refQ:lastQ)};
 $('cLock').onclick=()=>{
-  if(locked()){S.lock=false;saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。書類を自動で検出します';return}
+  if(locked()){S.lock=false;alOff=true;alQs=[];saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。このファイルでは書類を毎回自動で検出します';return}
   const lp=pages[pages.length-1],q=dispQ||(lp&&JSON.stringify(lp.q)!==JSON.stringify(FULL)?lp.q:null);
   if(!q){$('camMsg').textContent='先に1枚撮影して「調整」で範囲を合わせてから固定してください';return}
   S.refQ=q.map(a=>a.slice());{S.refDim=vdim()}S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
@@ -856,7 +869,7 @@ $('eDet').onclick=async()=>{const p=cur();if(!p)return;$('edHint').textContent='
   p.q=q;await refresh();savePage();$('edHint').textContent='書類を検出し直しました。ずれていれば「調整」で直せます'};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
 $('eAuto').onclick=()=>{const q=detectNear(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
-$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){detectQuad.prior=edQ.map(a=>a.slice());S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;S.lock=true;saveSet()}setMode('review');await refresh();savePage();
+$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){detectQuad.prior=edQ.map(a=>a.slice());alQs=[];if(locked()){S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;saveSet()}}setMode('review');await refresh();savePage();
   if(S.lock)$('edHint').textContent='この範囲を次の撮影にも使います(カメラの「位置固定」で解除できます)'};
 $('eFil').onclick=()=>setMode(mode==='filter'?'review':'filter');
 $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;cur().filter=b.dataset.f;setMode('filter');await refresh();savePage()};
@@ -996,13 +1009,13 @@ document.querySelectorAll('.sheet').forEach(sh=>{sh.addEventListener('click',e=>
 addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.sheet.on').forEach(sh=>closeSheet(sh.id))});
 $('openSet').onclick=()=>openSheet('setSheet');
 $('saveBtn').onclick=$('saveTop').onclick=$('bannerSave').onclick=()=>{$('banner').classList.remove('on');openSheet('saveSheet');exportAll()};
-async function nextDoc(){closeSheet('saveSheet');pages=[];built=[];$('parts').innerHTML='';$('saveNote').textContent='保存時、下の設定を超える場合は自動で複数のPDFに分割します。';
+async function nextDoc(){closeSheet('saveSheet');resetLock();pages=[];built=[];$('parts').innerHTML='';$('saveNote').textContent='保存時、下の設定を超える場合は自動で複数のPDFに分割します。';
   if(db)try{await tx('pages','readwrite',s=>s.clear());await saveOrder()}catch(e){}
   await clearPDFs();
   $('last').hidden=true;$('empty').hidden=false;draw();scrollTo({top:0,behavior:'smooth'})}
 $('clearBtn').onclick=async()=>{
   if(Date.now()-clearArm>4000){clearArm=Date.now();$('clearBtn').textContent='もう一度押すと全削除';setTimeout(()=>$('clearBtn').textContent='すべて削除',4000);return}
-  clearArm=0;$('clearBtn').textContent='すべて削除';pages=[];built=[];$('parts').innerHTML='';
+  clearArm=0;$('clearBtn').textContent='すべて削除';resetLock();pages=[];built=[];$('parts').innerHTML='';
   if(db)try{await tx('pages','readwrite',s=>s.clear());await saveOrder()}catch(e){}
   await clearPDFs();
   $('last').hidden=true;$('empty').hidden=false;draw();
@@ -1014,6 +1027,7 @@ bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
 $('sSwap').checked=!!S.swapDim;$('sSwap').onchange=e=>{S.swapDim=e.target.checked;saveSet()};
+$('sAutoLock').checked=S.autoLock;$('sAutoLock').onchange=e=>{S.autoLock=e.target.checked;saveSet()};
 $('sSound').checked=S.sound;$('sSound').onchange=e=>{S.sound=e.target.checked;saveSet();if(S.sound){unlockAudio();shutterSound()}};
 $('sBlank').checked=S.blank;$('sBlank').onchange=e=>{S.blank=e.target.checked;saveSet()};
 $('tTitle').value=S.title;$('tTitle').oninput=e=>{S.title=e.target.value;saveSet();showNext();if(built.length){built=[];$('parts').innerHTML='';$('saveNote').textContent='タイトルが変わったので、もう一度「PDFで保存」を押してください。'}};
@@ -1030,6 +1044,7 @@ if(!canBW)$('saveNote').textContent='このブラウザは白黒の高圧縮に�
     clearPDFs();
     try{const order=await tx('meta','readonly',s=>s.get('order'))||[];const all=await tx('pages','readonly',s=>s.getAll())||[];const m=new Map(all.map(p=>[p.id,p]));
       pages=order.map(id=>m.get(id)).filter(Boolean);all.forEach(p=>{if(!order.includes(p.id))pages.push(p)});
+      if(!pages.length&&S.lock)resetLock();
       if(pages.length){draw();showLast(pages[pages.length-1]);$('camNote').textContent=`前回の続き ${pages.length} ページを復元しました。そのまま撮影を続けられます。`}}catch(e){}}
   try{if(window.claude&&claude.use)downloads=await claude.use('downloads')}catch(e){downloads=null}
 })();
