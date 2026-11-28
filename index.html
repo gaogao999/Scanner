@@ -94,6 +94,9 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .ed canvas{position:absolute;inset:0;width:100%;height:100%}
 .ed #edPrev{max-width:100%;max-height:100%;object-fit:contain;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.6);transform-origin:center;will-change:transform;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;pointer-events:none}
 .ed .zbadge{white-space:nowrap;padding:0 14px;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;min-height:36px;font-size:14px;border-radius:18px;background:rgba(47,128,255,.92)!important;border:0!important}
+.ed.full{padding:0;gap:0;background:#000}
+.ed.full .etop,.ed.full .hint,.ed.full .tbar,.ed.full .ebot,.ed.full .chips{display:none!important}
+.ed.full #edPrev{box-shadow:none}
 .ed .cv{overflow:hidden;user-select:none;-webkit-user-select:none}
 .ed .hint{color:#c9cdd2;text-align:center;font-size:13px;margin:0;min-height:20px}
 .tbar{display:flex;justify-content:space-around;background:#1c1e21;border-radius:28px;padding:6px;max-width:520px;width:100%;margin:0 auto}
@@ -544,7 +547,9 @@ async function openEd(i,from){
   await refresh();prefetch();
 }
 /* スワイプでページ移動、ピンチ/ダブルタップで拡大 */
-let zs=1,zx=0,zy=0,gest=null,lastTap=0;const ptrs=new Map();
+let zs=1,zx=0,zy=0,gest=null,lastTap=0,tapT=0;
+// 1回タップで全画面表示(ボタン類を隠して画像だけを大きく)
+function setFull(on){$('ed').classList.toggle('full',on);resetZ();requestAnimationFrame(()=>applyZ(false))}const ptrs=new Map();
 function applyZ(anim){$('eZoom').hidden=!(zs>1.01);const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
 function resetZ(){zs=1;zx=zy=0;applyZ(false)}
 $('eZoom').addEventListener('pointerdown',e=>e.stopPropagation());$('eZoom').onclick=()=>{zs=1;zx=zy=0;applyZ(true)};
@@ -568,11 +573,11 @@ function endPtr(e){if(!ptrs.has(e.pointerId))return;const p=ptrs.get(e.pointerId
   gest=null;if(!g||e.type==='pointercancel'){if(zs===1){zx=0;applyZ(true)}return}
   const dx=p[0]-g.s[0],dy=p[1]-g.s[1],dt=Date.now()-g.t0;
   if(!g.moved&&dt<300){const now=Date.now();
-    if(now-lastTap<320){lastTap=0;if(zs>1){zs=1;zx=zy=0}else{zs=2.5;zx=-p[0]*1.5;zy=-p[1]*1.5;clampZ()}applyZ(true)}else lastTap=now;
+    clearTimeout(tapT);if(now-lastTap<320){lastTap=0;if(zs>1){zs=1;zx=zy=0}else{zs=2.5;zx=-p[0]*1.5;zy=-p[1]*1.5;clampZ()}applyZ(true)}else{lastTap=now;tapT=setTimeout(()=>{if(lastTap===now){lastTap=0;setFull(!$('ed').classList.contains('full'))}},330)}
     if(zs===1){zx=0;applyZ(true)}return}
   if(zs===1){if(Math.abs(dx)>Math.max(50,$('edBox').clientWidth*0.15)||(Math.abs(dx)>30&&dt<250))nav(dx<0?1:-1);else{zx=0;applyZ(true)}}}
 $('edBox').addEventListener('pointerup',endPtr);$('edBox').addEventListener('pointercancel',endPtr);
-function setMode(m){mode=m;if(m==='adjust')resetZ();$('edCv').hidden=m!=='adjust';$('edPrev').hidden=m==='adjust';$('eAdjBar').hidden=m!=='adjust';$('eBar').hidden=m==='adjust';$('eChips').hidden=m!=='filter';
+function setMode(m){mode=m;if(m==='adjust'){$('ed').classList.remove('full');resetZ()}$('edCv').hidden=m!=='adjust';$('edPrev').hidden=m==='adjust';$('eAdjBar').hidden=m!=='adjust';$('eBar').hidden=m==='adjust';$('eChips').hidden=m!=='filter';
   $('ePos').textContent=`${editing+1} / ${pages.length}`;
   if(m==='adjust'){$('edHint').textContent='四隅の丸をドラッグして書類の角に合わせてください';requestAnimationFrame(edDraw)}
   if(m==='filter')[...$('eChips').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===cur().filter))}
@@ -580,7 +585,7 @@ async function refresh(){
   const p=cur(),t=++rendering;let u=cacheGet(p);
   if(!u){$('edHint').textContent='処理中…';u=await preview(p)}
   if(t!==rendering||cur()!==p)return;if($('edPrev').src!==u){$('edPrev').src=u;resetZ()}
-  $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'左右にスワイプで前後のページ・ダブルタップ/ピンチで拡大':'ダブルタップ/ピンチで拡大';
+  $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'タップで全画面・左右スワイプで前後のページ・ダブルタップ/ピンチで拡大':'タップで全画面・ダブルタップ/ピンチで拡大';
 }
 async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
 function edDraw(){
@@ -609,7 +614,7 @@ $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)r
 $('eRot').onclick=async()=>{const p=cur();p.rot=(p.rot+90)%360;await refresh();savePage()};
 $('eDel').onclick=async()=>{const[p]=pages.splice(editing,1);const c=prevCache.get(p.id);if(c){URL.revokeObjectURL(c.u);prevCache.delete(p.id)}await unpersist(p.id);draw();
   if(pages.length){openEd(Math.min(editing,pages.length-1))}else closeEd()};
-function closeEd(){$('ed').classList.remove('on');editing=null;draw();if(pages.length)showLast(pages[pages.length-1])}
+function closeEd(){$('ed').classList.remove('on','full');editing=null;draw();if(pages.length)showLast(pages[pages.length-1])}
 $('eDone').onclick=closeEd;$('eBack').onclick=closeEd;
 function move(d){const j=editing+d;if(j<0||j>=pages.length)return;[pages[editing],pages[j]]=[pages[j],pages[editing]];editing=j;saveOrder();draw();$('ePos').textContent=`${j+1} / ${pages.length}`;$('edHint').textContent=`${j+1} ページ目に移動しました`}
 $('eLeft').onclick=()=>move(-1);$('eRight').onclick=()=>move(1);
