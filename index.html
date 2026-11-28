@@ -28,44 +28,50 @@ button,.btn{font:500 16px "Noto Sans JP",sans-serif;min-height:44px;padding:0 18
 button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:disabled{opacity:.45;cursor:default}
-main{max-width:1240px;margin:0 auto;padding:16px max(4vw,16px) 48px}
-.stage{background:var(--panel);border-radius:18px;padding:18px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:stretch}
-.view{position:relative;border-radius:12px;overflow:hidden;background:#0d0e10;min-height:300px;display:grid;place-items:center}
-.view video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
-.view .last{max-width:88%;max-height:88%;box-shadow:0 10px 30px rgba(0,0,0,.5);border-radius:4px}
-.view .empty{color:#9aa0a6;text-align:center;padding:24px;font-size:15px}
+main{max-width:760px;margin:0 auto;padding:14px 16px calc(110px + env(safe-area-inset-bottom))}
+.icon{width:44px;min-width:44px;padding:0;border-radius:50%;background:transparent;border-color:transparent;font-size:20px}
+.start{background:var(--panel);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 .flash.on{animation:fl .35s}@keyframes fl{0%{opacity:.8}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.flash.on{animation:none}}
-.ctrl{display:flex;flex-direction:column;gap:12px;justify-content:center}
-.shutter{position:relative;min-height:120px;border-radius:16px;background:var(--acc);color:#fff;border:0;font:700 22px "Noto Sans JP",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.shutter{position:relative;min-height:112px;border-radius:18px;background:var(--acc);color:#fff;border:0;font:700 22px "Noto Sans JP",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;box-shadow:0 6px 18px rgba(255,90,31,.28)}
+.shutter:active{transform:scale(.99)}
 .shutter small{font:500 13px "Noto Sans JP",sans-serif;opacity:.9}
 .shutter input,.btn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
-.btn{position:relative}
-.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.btn{position:relative;white-space:nowrap}
+.row{display:flex;gap:10px}.row>*{flex:1 1 0}
 .note{font-size:13px;color:var(--mute);margin:0}
 .titlebox{display:flex;flex-direction:column;gap:6px}
-.titlebox>label{font:600 14px "Noto Sans JP",sans-serif;color:var(--ink)}
-.titlebox input{font:500 18px "Noto Sans JP",sans-serif;min-height:50px;padding:0 12px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink)}
+.titlebox>label{font:600 13px "Noto Sans JP",sans-serif;color:var(--mute)}
+.titlebox input{font:500 18px "Noto Sans JP",sans-serif;min-height:50px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .titlebox b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
-.chk{flex-direction:row;align-items:center;gap:10px;min-height:44px;color:var(--ink)}.chk input{width:22px;height:22px}
+.chk{flex-direction:row;align-items:center;gap:10px;min-height:44px;color:var(--ink)}.chk input{width:22px;height:22px;flex:0 0 auto}
 .banner{display:none;background:var(--warn);border:1px solid var(--acc);border-radius:12px;padding:12px 14px;margin-top:14px;gap:10px;align-items:center;flex-wrap:wrap}
 .banner.on{display:flex}.banner p{margin:0;flex:1 1 260px}
-h2{font:600 18px "Noto Sans JP",sans-serif;margin:28px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px}
-.pg{position:relative;display:flex;flex-direction:column;gap:4px;align-items:stretch;min-height:0;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;cursor:pointer;text-align:center}
-.pg img{width:100%;aspect-ratio:3/4;object-fit:contain;display:block;background:#fff;border-radius:4px}
-.pg span{font:600 13px "Inter Tight",sans-serif;color:var(--mute)}
+h2{font:600 17px "Noto Sans JP",sans-serif;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+.pg{position:relative;display:block;min-height:0;padding:0;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer}
+.pg img{width:100%;aspect-ratio:3/4;object-fit:contain;display:block;background:#fff}
+.pg span{position:absolute;left:4px;bottom:4px;font:600 11px/1 "Inter Tight",sans-serif;color:#fff;background:rgba(0,0,0,.6);padding:3px 6px;border-radius:8px}
 .pg:focus-visible{outline:3px solid var(--acc)}
-.tray-empty{color:var(--mute);font-size:15px;padding:18px;border:1px dashed var(--line);border-radius:12px;text-align:center}
-.box{border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.tray-empty{grid-column:1/-1;color:var(--mute);font-size:15px;padding:28px 18px;border:1.5px dashed var(--line);border-radius:14px;text-align:center}
+.savebar{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
+.savebar .big{display:flex;width:100%;max-width:728px;margin:0 auto;min-height:54px;border-radius:14px;font-size:17px;font-weight:700}
+.sheet{position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.sheet-in{background:var(--bg);width:100%;max-width:760px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.sheet-in{animation:none}}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.sheet-head b{font-size:17px}
+.danger{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.danger button{color:#d93025;border-color:#d93025;background:transparent}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
 select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .parts{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .part{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:var(--panel);border-radius:10px}
 .part b{flex:1 1 200px;font-weight:500;overflow-wrap:anywhere}.part em{font-style:normal;color:var(--mute);white-space:nowrap;font-size:14px}
-.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:10px;display:none}.bar.on{display:block}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0 10px;display:none}.bar.on{display:block}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
 .cam{position:fixed;inset:0;background:#000;z-index:30;display:none;overflow:hidden;color:#fff}
 .cam.on{display:block}
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;opacity:.01}
@@ -105,12 +111,16 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .ed.full .etop,.ed.full .hint,.ed.full .tbar,.ed.full .ebot,.ed.full .chips{display:none!important}
 .ed.full #edPrev{box-shadow:none}
 .ed .cv{overflow:hidden;user-select:none;-webkit-user-select:none}
-.ed .hint{color:#c9cdd2;text-align:center;font-size:13px;margin:0;min-height:20px}
+.ed .hint{white-space:nowrap;position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;max-width:92%;margin:0;padding:7px 14px;border-radius:18px;background:rgba(20,20,22,.85);color:#e8eaed;font-size:13px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+.ed .hint.show{opacity:1}
 .tbar{display:flex;justify-content:space-around;background:#1c1e21;border-radius:28px;padding:6px;max-width:520px;width:100%;margin:0 auto}
 .tbar button{flex-direction:column;gap:2px;min-height:58px;background:none;border:0;font-size:12px;padding:0 6px}
 .chips,.adjbar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .chips button[aria-pressed=true]{background:#fff;color:#111}
-.ebot{display:flex;gap:8px;max-width:520px;width:100%;margin:0 auto}.ebot>button{flex:0 0 auto;padding:0 10px;font-size:14px}.ebot .primary{flex:0 0 auto}
+.ebot{display:flex;gap:10px;max-width:520px;width:100%;margin:0 auto}.ebot>button{flex:0 0 96px;font-weight:700}
+.etop{position:relative}.emenu{position:absolute;right:0;top:52px;z-index:5;display:flex;flex-direction:column;gap:4px;background:#1c1e21;border:1px solid #3a3e44;border-radius:14px;padding:6px;min-width:220px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.emenu>*{justify-content:flex-start;text-align:left;align-items:center;flex-direction:row;font-size:15px;background:transparent!important;border:0!important}
+.emenu>*:active{background:#2a2d31!important}
 .shutter.mini{min-height:52px;flex:1;font-size:17px;border-radius:12px}
 @media(max-width:600px){.stage{grid-template-columns:minmax(0,1fr);padding:12px}.view{min-height:240px}h1{font-size:20px}}
 </style>
@@ -119,50 +129,50 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 <header>
   <h1>連続スキャナー</h1>
   <span class="count" id="count">0 ページ</span>
-  <button class="primary" id="saveTop" disabled>PDFで保存</button>
+  <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
 </header>
 <main>
-  <section class="stage">
-    <div class="view" id="view">
-      <img class="last" id="last" alt="直前に撮影したページ" hidden>
-      <p class="empty" id="empty">ここに直前のページが表示されます。<br>枚数の上限はありません。</p>
-      <div class="flash" id="flash"></div>
+  <section class="start">
+    <div class="titlebox">
+      <label for="tTitle">ファイル名</label>
+      <input type="text" id="tTitle" maxlength="60" placeholder="例: 数学2B 第10章" autocomplete="off" enterkeyhint="done">
+      <p class="note">保存名 <b id="nextName">scan_001.pdf</b>(次回は続きの番号)</p>
     </div>
-    <div class="ctrl">
-      <div class="titlebox">
-        <label for="tTitle">タイトル</label>
-        <input type="text" id="tTitle" maxlength="60" placeholder="例: 受入検査記録" autocomplete="off">
-        <p class="note">保存すると <b id="nextName">scan_001.pdf</b> のように自動で番号が付き、次回は続きの番号になります。</p>
-      </div>
-      <label class="shutter" id="shutterCam">撮影する<small id="shutSub">書類を自動で認識して撮影します</small>
-        <input type="file" accept="image/*" capture="environment" id="camIn" aria-label="カメラで撮影">
-      </label>
-      <div class="row">
-        <label class="btn">写真から追加<input type="file" accept="image/*" multiple id="fileIn"></label>
-        <label class="btn">端末カメラで撮影<input type="file" accept="image/*" capture="environment" id="camIn2"></label>
-      </div>
-      <p class="note" id="camNote">撮影したページは1枚ごとにこの端末へ自動保存されます。閉じても続きから再開できます。</p>
+    <label class="shutter" id="shutterCam"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg><span id="shutLabel">撮影を始める</span><small id="shutSub">書類を自動で認識して撮影します</small>
+      <input type="file" accept="image/*" capture="environment" id="camIn" aria-label="カメラで撮影">
+    </label>
+    <div class="row">
+      <label class="btn">写真から追加<input type="file" accept="image/*" multiple id="fileIn"></label>
+      <label class="btn">標準カメラ<input type="file" accept="image/*" capture="environment" id="camIn2"></label>
     </div>
+    <p class="note" id="camNote">撮影したページは1枚ごとにこの端末へ自動保存されます。閉じても続きから再開できます。</p>
+    <div hidden><img id="last" alt=""><p id="empty"></p><div class="flash" id="flash"></div></div>
   </section>
 
   <div class="banner" id="banner"><p id="bannerText"></p><button class="primary" id="bannerSave">ここまでを保存</button></div>
 
-  <h2>ページ <span class="note">タップで切り抜き・回転・並べ替え</span></h2>
+  <h2>ページ <span class="note">タップで確認・調整</span></h2>
   <div class="tray" id="tray"></div>
+</main>
 
-  <section class="box">
-    <div class="row" style="align-items:center">
-      <button class="primary" id="saveBtn" disabled>PDFで保存</button>
-      <button id="clearBtn" disabled>すべて削除</button>
-    </div>
+<div class="savebar" id="savebar">
+  <button class="primary big" id="saveBtn" disabled>PDFで保存</button>
+</div>
+
+<div class="sheet" id="saveSheet" role="dialog" aria-label="PDFの保存" aria-modal="true">
+  <div class="sheet-in">
+    <div class="sheet-head"><b>PDFの保存</b><button class="icon" data-close aria-label="閉じる">✕</button></div>
     <div class="bar" id="bar"><i id="barFill"></i></div>
-    <p class="note" id="saveNote" style="margin-top:8px">保存時、下の設定を超える場合は自動で複数のPDFに分割します。</p>
+    <p class="note" id="saveNote">保存時、設定を超える場合は自動で複数のPDFに分割します。</p>
     <div class="parts" id="parts"></div>
-  </section>
+  </div>
+</div>
 
-  <details class="box">
-    <summary style="cursor:pointer;font-weight:500">設定(分割・画質)</summary>
-    <div class="grid2" style="margin-top:14px">
+<div class="sheet" id="setSheet" role="dialog" aria-label="設定" aria-modal="true">
+  <div class="sheet-in">
+    <div class="sheet-head"><b>設定</b><button class="icon" data-close aria-label="閉じる">✕</button></div>
+    <div class="grid2">
       <label>1ファイルの最大サイズ
         <select id="sMB"><option value="10">10 MB</option><option value="20">20 MB(メール向け)</option><option value="25">25 MB</option><option value="50">50 MB</option><option value="100">100 MB</option><option value="0">分割しない</option></select></label>
       <label>1ファイルの最大ページ数(0 = 制限なし)
@@ -181,8 +191,12 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
       <label>容量の警告(端末の空き容量に対して)
         <select id="sWarn"><option value="0.7">70% 使用で警告</option><option value="0.85">85% 使用で警告</option></select></label>
     </div>
-  </details>
-</main>
+    <div class="danger">
+      <button id="clearBtn" disabled>すべてのページを削除</button>
+      <p class="note">撮影したページを端末からすべて消します(2回押して確定)。</p>
+    </div>
+  </div>
+</div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
   <video id="camV" playsinline muted autoplay></video>
@@ -212,12 +226,17 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
   <div class="etop">
     <button id="eBack" class="ghost">‹ 一覧</button>
     <span class="epos" id="ePos"></span>
-    <label class="btn ghost">撮り直し<input type="file" accept="image/*" capture="environment" id="retakeIn" aria-label="撮り直し"></label>
+    <button id="eMenuBtn" class="ghost icon" aria-label="その他の操作" aria-haspopup="menu">⋯</button>
+    <div class="emenu" id="eMenu" role="menu" hidden>
+      <label class="btn" role="menuitem">撮り直す<input type="file" accept="image/*" capture="environment" id="retakeIn" aria-label="撮り直し"></label>
+      <button id="eLeft" role="menuitem">このページを前へ移動</button>
+      <button id="eRight" role="menuitem">このページを後ろへ移動</button>
+      <button id="eOrig" role="menuitem">元の写真を共有</button>
+    </div>
   </div>
-  <p class="hint" id="edHint"></p>
-  <div class="cv" id="edBox"><button class="zbadge" id="eZoom" hidden>拡大中・タップで全体表示</button><canvas id="edCv" hidden></canvas><img id="edPrev" alt="処理後のページ"></div>
+  <div class="cv" id="edBox"><p class="hint" id="edHint" aria-live="polite"></p><button class="zbadge" id="eZoom" hidden>拡大中・タップで全体表示</button><canvas id="edCv" hidden></canvas><img id="edPrev" alt="処理後のページ"></div>
   <div class="chips" id="eChips" hidden><button data-f="doc">文書</button><button data-f="bw">白黒2値</button><button data-f="gray">グレー</button><button data-f="enhance">カラー</button><button data-f="none">元の色</button></div>
-  <div class="adjbar" id="eAdjBar" hidden><button id="eAuto">自動検出</button><button id="eReset">全体</button><button id="eOrig">元画像</button><button class="primary" id="eAdjOk">OK</button></div>
+  <div class="adjbar" id="eAdjBar" hidden><button id="eAuto">自動検出</button><button id="eReset">全体</button><button class="primary" id="eAdjOk">OK</button></div>
   <div class="tbar" id="eBar">
     <button id="eAdj"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l13-2 2 14-15 1z"/><circle cx="5" cy="6" r="1.6" fill="currentColor"/><circle cx="18" cy="4" r="1.6" fill="currentColor"/><circle cx="20" cy="18" r="1.6" fill="currentColor"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/></svg><span>調整</span></button>
     <button id="eDet"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 12l2 2 4-4"/></svg><span>自動検出</span></button>
@@ -226,7 +245,6 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
     <button id="eDel"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
   </div>
   <div class="ebot">
-    <button id="eLeft" aria-label="このページを1つ前に移動">←順番</button><button id="eRight" aria-label="このページを1つ後ろに移動">順番→</button>
     <label class="shutter mini">次を撮影<input type="file" accept="image/*" capture="environment" id="nextIn" aria-label="次のページを撮影"></label>
     <button class="primary" id="eDone">完了</button>
   </div>
@@ -723,8 +741,9 @@ function thumbURL(p){let u=urls.get(p.id);if(!u||u.b!==p.thumb){if(u)URL.revokeO
 function draw(){
   const n=pages.length;$('count').textContent=n+' ページ'+(memMode?'(自動保存なし)':'');
   $('saveTop').disabled=$('saveBtn').disabled=$('clearBtn').disabled=!n;
+  $('saveBtn').textContent=n?`PDFで保存(${n}ページ)`:'PDFで保存';$('shutLabel').textContent=n?'続きを撮影':'撮影を始める';
   const tr=$('tray');
-  if(!n){tr.innerHTML='<div class="tray-empty">まだページがありません。「撮影する」から始めてください。</div>';return}
+  if(!n){tr.innerHTML='<div class="tray-empty">まだページがありません。<br>「撮影を始める」で書類を撮ると、ここに並びます。</div>';return}
   tr.innerHTML=pages.map((p,i)=>`<button class="pg" data-i="${i}" aria-label="${i+1}ページ目を編集"><img alt="" loading="lazy" decoding="async" src="${thumbURL(p)}"><span>${i+1}</span></button>`).join('');
 }
 $('tray').onclick=e=>{const b=e.target.closest('.pg');if(b)openEd(+b.dataset.i)};
@@ -793,7 +812,7 @@ async function refresh(){
   const p=cur(),t=++rendering;let u=cacheGet(p);
   if(!u){$('edHint').textContent='処理中…';u=await preview(p)}
   if(t!==rendering||cur()!==p)return;if($('edPrev').src!==u){$('edPrev').src=u;resetZ()}
-  $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'タップで全画面・左右スワイプで前後のページ・ダブルタップ/ピンチで拡大':'タップで全画面・ダブルタップ/ピンチで拡大';
+  $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'スワイプでページ送り・タップで全画面':'タップで全画面・ピンチで拡大';
 }
 async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
 function edDraw(){
@@ -837,6 +856,13 @@ $('eLeft').onclick=()=>move(-1);$('eRight').onclick=()=>move(1);
 $('retakeIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('edHint').textContent='撮り直し中…';
   const p=cur(),{img,q}=await prep(f);p.img=img;p.q=q;p.rot=0;edImg&&edImg.close&&edImg.close();edImg=await bitmap(img);setMode('review');await refresh();savePage()};
 $('nextIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('edHint').textContent='読み込み中…';const p=await addBlob(f);if(p)openEd(pages.indexOf(p))};
+// 確認画面の「⋯」メニュー
+$('eMenuBtn').onclick=e=>{e.stopPropagation();$('eMenu').hidden=!$('eMenu').hidden};
+document.addEventListener('click',e=>{if(!$('eMenu').hidden&&!e.target.closest('#eMenu'))$('eMenu').hidden=true});
+$('eMenu').addEventListener('click',e=>{if(e.target.closest('button'))setTimeout(()=>$('eMenu').hidden=true,0)});
+$('retakeIn').addEventListener('change',()=>$('eMenu').hidden=true);
+// 案内は数秒だけ表示する
+{let ht=0;new MutationObserver(()=>{const h=$('edHint');if(!h.textContent){h.classList.remove('show');return}h.classList.add('show');clearTimeout(ht);ht=setTimeout(()=>h.classList.remove('show'),h.textContent.endsWith('…')?15000:3200)}).observe($('edHint'),{childList:true,characterData:true,subtree:true})}
 addEventListener('keydown',e=>{if(editing===null)return;if(e.key==='Escape')closeEd();else if(mode!=='adjust'&&e.key==='ArrowLeft')nav(-1);else if(mode!=='adjust'&&e.key==='ArrowRight')nav(1)});
 
 /* ---------- PDF ---------- */
@@ -947,8 +973,14 @@ async function saveOne(k,btn){
     else if(c==='too_large')$('saveNote').textContent='ファイルが大きすぎます。設定で最大サイズを小さくして作り直してください。'}
 }
 $('parts').onclick=e=>{const b=e.target.closest('button[data-k]');if(b)saveOne(+b.dataset.k,b)};
-$('saveBtn').onclick=$('saveTop').onclick=$('bannerSave').onclick=()=>{$('banner').classList.remove('on');exportAll();$('saveBtn').scrollIntoView({behavior:'smooth',block:'center'})};
-async function nextDoc(){pages=[];built=[];$('parts').innerHTML='';$('saveNote').textContent='保存時、下の設定を超える場合は自動で複数のPDFに分割します。';
+// 下から出るシート(保存・設定)
+const openSheet=id=>{$(id).classList.add('on');document.body.style.overflow='hidden'};
+const closeSheet=id=>{$(id).classList.remove('on');if(!document.querySelector('.sheet.on'))document.body.style.overflow=''};
+document.querySelectorAll('.sheet').forEach(sh=>{sh.addEventListener('click',e=>{if(e.target===sh||e.target.closest('[data-close]'))closeSheet(sh.id)})});
+addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.sheet.on').forEach(sh=>closeSheet(sh.id))});
+$('openSet').onclick=()=>openSheet('setSheet');
+$('saveBtn').onclick=$('saveTop').onclick=$('bannerSave').onclick=()=>{$('banner').classList.remove('on');openSheet('saveSheet');exportAll()};
+async function nextDoc(){closeSheet('saveSheet');pages=[];built=[];$('parts').innerHTML='';$('saveNote').textContent='保存時、下の設定を超える場合は自動で複数のPDFに分割します。';
   if(db)try{await tx('pages','readwrite',s=>s.clear());await saveOrder()}catch(e){}
   await clearPDFs();
   $('last').hidden=true;$('empty').hidden=false;draw();scrollTo({top:0,behavior:'smooth'})}
