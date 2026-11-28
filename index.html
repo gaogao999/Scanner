@@ -72,6 +72,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .cbot{position:absolute;left:0;right:0;bottom:0;padding:0 16px max(20px,env(safe-area-inset-bottom));z-index:3;background:linear-gradient(transparent,rgba(0,0,0,.45))}
 .crow{display:flex;justify-content:center;gap:22px;margin-bottom:14px}
 .rb{flex-direction:column;gap:4px;width:74px;min-height:0;padding:0;background:none;border:0;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
+.rb[aria-pressed=true] svg{background:rgba(31,170,90,.85)}
 .rb svg{width:58px;height:58px;padding:15px;border-radius:50%;background:rgba(120,90,60,.45);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(6px)}
 .rb[aria-pressed=true] svg{background:#fff;color:#111}
 .srow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
@@ -182,6 +183,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
     <div class="crow">
       <button class="rb" id="cFlash"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>ライト</span></button>
       <button class="rb" id="cFil"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><circle cx="9" cy="15" r="5"/><circle cx="15" cy="15" r="5"/></svg><span>フィルター</span></button>
+      <button class="rb" id="cLock"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>位置固定</span></button>
       <button class="rb" id="cAuto"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg><span id="cAutoL">自動</span></button>
     </div>
     <div class="srow">
@@ -218,7 +220,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true};
+const DEF={mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -424,7 +426,7 @@ function addBlob(blob,q0){queue=queue.then(()=>addOne(blob,q0)).catch(e=>warn('�
 async function prep(blob,q0){
   const bm=await bitmap(blob),sc=Math.min(1,4000/Math.max(bm.width,bm.height));
   const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close();
-  let q=q0||null;if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
+  let q=q0||(locked()?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
   return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice())};
 }
 async function addOne(blob,q0){
@@ -438,9 +440,10 @@ $('camIn').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let
 $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value=''};
 
 /* ---------- ライブカメラ(自動認識・自動撮影) ---------- */
-let camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null,armed=true,capQ=null,capSig=null,nullN=0,shooting=false,torch=false;
+let prevSig=null,camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null,armed=true,capQ=null,capSig=null,nullN=0,shooting=false,torch=false;
 const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none:'元の色'},FL=['doc','bw','gray','enhance','none'];
-function camUI(){$('camMode').textContent=FN[S.filter]+(camRes?' · '+camRes:'');$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
+const locked=()=>!!(S.lock&&S.refQ);
+function camUI(){$('camMode').textContent=(locked()?'位置固定 · ':'')+FN[S.filter]+(camRes?' · '+camRes:'');$('cLock').setAttribute('aria-pressed',locked());$('cAuto').setAttribute('aria-pressed',S.autoShot);$('cAutoL').textContent=S.autoShot?'自動':'手動';$('cCount').textContent=pages.length;
   const p=pages[pages.length-1];if(p){$('cThumbImg').src=thumbURL(p);$('cThumbImg').hidden=false}}
 async function openCam(){
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
@@ -456,11 +459,20 @@ function sig(v){const c=document.createElement('canvas');c.width=c.height=24;con
 const qd=(a,b)=>a&&b?Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][1]))):1;
 function tick(){
   const v=$('camV');if(!v.videoWidth||shooting)return;
+  // 画面の動き(前のフレームとの差)
+  const sg=sig(v);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
+  if(locked()){
+    // 位置固定: 書類の検出は使わず、前回合わせた範囲で撮る。ページをめくって(画面が大きく変化して)、止まったら撮影
+    const q=S.refQ;lastQ=dispQ=q;nullN=0;stableN=motion<4?stableN+1:0;
+    if(!armed&&capSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-capSig[i]);if(df/576>12)armed=true}
+    $('camMsg').textContent=!armed?'次のページをめくってください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'ページが止まると撮影します'):'シャッターを押してください';
+    $('cRing').classList.toggle('on',armed&&S.autoShot&&stableN>=2);drawOv();
+    if(armed&&S.autoShot&&stableN>=5)shoot(q);return}
   let q=null;try{q=detectQuad(v)}catch(e){}
   if(q){nullN=0;stableN=qd(q,lastQ)<0.025?stableN+1:0;lastQ=q;dispQ=dispQ?dispQ.map((p,i)=>[p[0]*0.5+q[i][0]*0.5,p[1]*0.5+q[i][1]*0.5]):q}
   else{nullN++;stableN=0;if(nullN>2){dispQ=null;lastQ=null}}
   // 撮影後は、書類が替わる(消える・動く・中身が変わる)まで次の自動撮影を待つ
-  if(!armed){if(nullN>2||(q&&qd(q,capQ)>0.08)){armed=true}else if(capSig){const s2=sig(v);let df=0;for(let i=0;i<576;i++)df+=Math.abs(s2[i]-capSig[i]);if(df/576>14)armed=true}}
+  if(!armed){if(nullN>2||(q&&qd(q,capQ)>0.08)){armed=true}else if(capSig){const s2=sg;let df=0;for(let i=0;i<576;i++)df+=Math.abs(s2[i]-capSig[i]);if(df/576>14)armed=true}}
   const need=5;
   $('camMsg').textContent=!q?'書類を画面に入れてください':!armed?'次の書類に替えてください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'書類を認識しました'):'書類を認識しました。シャッターを押してください';
   $('cRing').classList.toggle('on',!!q&&armed&&S.autoShot&&stableN>=2);
@@ -471,7 +483,7 @@ function drawOv(){
   const ov=$('camO'),v=$('camV'),r=ov.getBoundingClientRect(),dpr=devicePixelRatio||1;ov.width=r.width*dpr;ov.height=r.height*dpr;const x=ov.getContext('2d');x.scale(dpr,dpr);
   if(!dispQ||!v.videoWidth)return;const s=Math.max(r.width/v.videoWidth,r.height/v.videoHeight),dw=v.videoWidth*s,dh=v.videoHeight*s,ox=(r.width-dw)/2,oy=(r.height-dh)/2;
   x.beginPath();dispQ.forEach(([u,w2],i)=>{const px=ox+u*dw,py=oy+w2*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();
-  x.fillStyle=armed?'rgba(47,128,255,.22)':'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?'#2f80ff':'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();
+  const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();
 }
 async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
@@ -484,7 +496,12 @@ async function shoot(q){
     if(bm.width>c.width){blob=ph;if(Math.abs(bm.width/bm.height-c.width/c.height)>0.02)q0=null}bm.close&&bm.close()}}catch(e){}
   if(!blob)blob=await toBlob(c,0.95);shooting=false;await addBlob(blob,q0);camUI();
 }
-$('cShot').onclick=()=>shoot(lastQ);
+$('cShot').onclick=()=>shoot(locked()?S.refQ:lastQ);
+$('cLock').onclick=()=>{
+  if(locked()){S.lock=false;saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。書類を自動で検出します';return}
+  const lp=pages[pages.length-1],q=dispQ||(lp&&JSON.stringify(lp.q)!==JSON.stringify(FULL)?lp.q:null);
+  if(!q){$('camMsg').textContent='先に1枚撮影して「調整」で範囲を合わせてから固定してください';return}
+  S.refQ=q.map(a=>a.slice());S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
 $('cAuto').onclick=()=>{S.autoShot=!S.autoShot;saveSet();camUI()};
 $('cFil').onclick=()=>{S.filter=FL[(FL.indexOf(S.filter)+1)%FL.length];$('sFilter').value=S.filter;saveSet();camUI()};
 $('cFlash').onclick=async()=>{const tr=stream&&stream.getVideoTracks()[0];if(!tr)return;torch=!torch;try{await tr.applyConstraints({advanced:[{torch}]})}catch(e){torch=false}$('cFlash').setAttribute('aria-pressed',torch)};
@@ -585,7 +602,8 @@ addEventListener('resize',edDraw);
 $('eAdj').onclick=async()=>{if(!edImg)edImg=await bitmap(cur().img);edQ=cur().q.map(a=>a.slice());setMode('adjust')};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
 $('eAuto').onclick=()=>{const q=detectQuad(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
-$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());setMode('review');await refresh();savePage()};
+$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){S.refQ=edQ.map(a=>a.slice());S.lock=true;saveSet()}setMode('review');await refresh();savePage();
+  if(S.lock)$('edHint').textContent='この範囲を次の撮影にも使います(カメラの「位置固定」で解除できます)'};
 $('eFil').onclick=()=>setMode(mode==='filter'?'review':'filter');
 $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;cur().filter=b.dataset.f;setMode('filter');await refresh();savePage()};
 $('eRot').onclick=async()=>{const p=cur();p.rot=(p.rot+90)%360;await refresh();savePage()};
