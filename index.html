@@ -351,14 +351,18 @@ async function render(p,edge){
 }
 
 /* ---------- 書類の自動検出 ---------- */
+// 5x5 の平均(縦横に分けて計算し高速化)。画像の端は範囲内の画素だけで平均する
+function box5(a,o){const w=box5.w,h=box5.h,t=new Float32Array(w*h);
+  for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){let s=0,k=0;for(let d=-2;d<=2;d++){const xx=x+d;if(xx>=0&&xx<w){s+=a[r+xx];k++}}t[r+x]=s/k}}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,k=0;for(let d=-2;d<=2;d++){const yy=y+d;if(yy>=0&&yy<h){s+=t[yy*w+x];k++}}o[y*w+x]=s/k}}
 function detectQuad(src){
   const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw||!sh)return null;
   const sc=320/Math.max(sw,sh),w=Math.max(8,Math.round(sw*sc)),h=Math.max(8,Math.round(sh*sc)),n=w*h;
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);box5.w=w;box5.h=h;
   const d=x.getImageData(0,0,w,h).data,g=new Float32Array(n),b=new Float32Array(n);
   // 明るくて色の薄いもの(紙)ほど高い値に
   for(let i=0;i<n;i++){const r=d[i*4],gg=d[i*4+1],bb=d[i*4+2],mx=Math.max(r,gg,bb),mn=Math.min(r,gg,bb);g[i]=(r*77+gg*150+bb*29)/256-(mx-mn)*0.6}
-  for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){let s=0,k=0;for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const x2=xx+dx;if(x2<0||x2>=w)continue;s+=g[yy*w+x2];k++}}b[y*w+xx]=s/k}
+  box5(g,b);
   // 大津の二値化
   const hist=new Float64Array(256);for(let i=0;i<n;i++)hist[Math.max(0,Math.min(255,b[i]|0))]++;
   let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,best=0,t=128;
@@ -368,18 +372,30 @@ function detectQuad(src){
   const area=q=>{let a=0;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4];a+=p[0]*r[1]-r[0]*p[1]}return a/2};
   const lab=new Int32Array(n),st=new Int32Array(n);
   function cand(m,k=1,strict=false){
+    // 見開きの綴じ目など細い隙間を先に埋める(左右のページが別の領域に分かれないように)
+    m=morph(morph(m,false),false);m=morph(morph(m,true),true);
     for(let i=0;i<k;i++)m=morph(m,true);for(let i=0;i<k;i++)m=morph(m,false);lab.fill(0);
-    let bestL=0,bestA=0,L=0;const sz=[0],tc=[0];
-    for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;L++;let sp=0,a=0,tb=0;st[sp++]=i;lab[i]=L;
-      while(sp){const p=st[--sp];a++;const py=(p/w)|0,px=p-py*w;if(px===0)tb|=1;if(px===w-1)tb|=2;if(py===0)tb|=4;if(py===h-1)tb|=8;
+    let bestL=0,bestA=0,L=0;const sz=[0],tc=[0],comps=[];
+    for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;L++;let sp=0,a=0,tb=0,x0=w,x1=0,y0=h,y1=0;st[sp++]=i;lab[i]=L;
+      while(sp){const p=st[--sp];a++;const py=(p/w)|0,px=p-py*w;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;if(px===0)tb|=1;if(px===w-1)tb|=2;if(py===0)tb|=4;if(py===h-1)tb|=8;
         if(px>0&&m[p-1]&&!lab[p-1]){lab[p-1]=L;st[sp++]=p-1}if(px<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=L;st[sp++]=p+1}
         if(py>0&&m[p-w]&&!lab[p-w]){lab[p-w]=L;st[sp++]=p-w}if(py<h-1&&m[p+w]&&!lab[p+w]){lab[p+w]=L;st[sp++]=p+w}}
       sz.push(a);tc.push(tb);
       // 画像の端に2辺以上かかる領域は背景とみなす
       const sides=(tb&1)+(tb>>1&1)+(tb>>2&1)+(tb>>3&1);if(strict?sides>0:sides>=2&&a<n*0.9)continue;
-      if(a>bestA){bestA=a;bestL=L}}
+      comps.push({L,a,x0,x1,y0,y1});if(a>bestA){bestA=a;bestL=L}}
+    if(!bestL)return [];
+    // 最大の領域だけの候補と、近くの大きな領域(見開きのもう片方のページなど)をまとめた候補を作る
+    const B=comps.find(c=>c.L===bestL),gap=Math.max(w,h)*0.06,out=[];
+    const sel1=new Uint8Array(L+1);sel1[bestL]=1;const r1=quadFrom(sel1,bestA);if(r1)out.push(r1);
+    const sel2=new Uint8Array(L+1);sel2[bestL]=1;let a2=bestA,added=0;
+    for(const c of comps){if(c.L===bestL||c.a<bestA*0.25)continue;const dx=Math.max(0,c.x0-B.x1,B.x0-c.x1),dy=Math.max(0,c.y0-B.y1,B.y0-c.y1);if(Math.hypot(dx,dy)<=gap){sel2[c.L]=1;a2+=c.a;added++}}
+    if(added){const r2=quadFrom(sel2,a2);if(r2)out.push(r2)}
+    return out;
+  }
+  function quadFrom(sel,bestA){
     if(bestA<n*0.08||bestA>n*0.97)return null;
-    const pts=[];for(let y=0;y<h;y++){let l=-1,r=-1;for(let xx=0;xx<w;xx++)if(lab[y*w+xx]===bestL){if(l<0)l=xx;r=xx}if(l>=0){pts.push([l,y]);if(r!==l)pts.push([r+1,y])}}
+    const pts=[];for(let y=0;y<h;y++){let l=-1,r=-1;for(let xx=0;xx<w;xx++)if(sel[lab[y*w+xx]]){if(l<0)l=xx;r=xx}if(l>=0){pts.push([l,y]);if(r!==l)pts.push([r+1,y])}}
     pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
     const lo=[],up=[];for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
     for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
@@ -387,10 +403,10 @@ function detectQuad(src){
     const ext=f=>hull.reduce((a,p)=>f(p)>f(a)?p:a);
     let q=[ext(p=>-p[0]-p[1]),ext(p=>p[0]-p[1]),ext(p=>p[0]+p[1]),ext(p=>p[1]-p[0])];
     for(let it=0;it<3;it++)for(let k=0;k<4;k++){let bA=area(q),bp=q[k];for(const p of hull){const t2=q.slice();t2[k]=p;const a=area(t2);if(a>bA){bA=a;bp=p}}q[k]=bp}
-    const A=area(q);if(A<n*0.08)return null;const fill=bestA/A;if(fill<0.8)return null;
+    const A=area(q);if(A<n*0.08)return null;const fill=bestA/A;if(fill<0.75)return null;
     for(let i=0;i<4;i++)if(cr(q[i],q[(i+1)%4],q[(i+2)%4])<=0)return null;
     // 4辺それぞれに直線を当てはめ直す(手・指・三脚など辺から飛び出した部分は外れ値として除く)
-    {const bp=pts.slice();for(let xx=0;xx<w;xx++){let t2=-1,b2=-1;for(let y=0;y<h;y++)if(lab[y*w+xx]===bestL){if(t2<0)t2=y;b2=y}if(t2>=0){bp.push([xx,t2]);bp.push([xx,b2+1])}}
+    {const bp=pts.slice();for(let xx=0;xx<w;xx++){let t2=-1,b2=-1;for(let y=0;y<h;y++)if(sel[lab[y*w+xx]]){if(t2<0)t2=y;b2=y}if(t2>=0){bp.push([xx,t2]);bp.push([xx,b2+1])}}
       const segD=(p,a,b)=>{const vx=b[0]-a[0],vy=b[1]-a[1],l2=vx*vx+vy*vy||1;let t3=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/l2;t3=Math.max(0,Math.min(1,t3));return Math.hypot(p[0]-a[0]-t3*vx,p[1]-a[1]-t3*vy)};
       const lines=[];let ok=true;
       for(let k=0;k<4&&ok;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -421,31 +437,87 @@ function detectQuad(src){
   const cs=[];for(let k=0;k<K;k++){const ds=[];idx.forEach((i,j)=>{if(asg[j]===k)ds.push(dc(i,cen[k]))});if(ds.length){ds.sort((p,q)=>p-q);cs.push({c:cen[k],n:ds.length,t:Math.min(30,Math.max(18,ds[Math.floor(ds.length*0.9)]*1.5))})}}
   cs.sort((p,q)=>q.n-p.n);const cl2=[];let cov=0;for(const c of cs){if(cov>=idx.length*0.6)break;cl2.push(c);cov+=c.n}
   const dist=new Float32Array(n);for(let i=0;i<n;i++){let m=1e9;for(const c of cl2){const v=dc(i,c.c)-c.t;if(v<m)m=v}dist[i]=m}
-  const db=new Float32Array(n);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){let s=0,k=0;for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const x2=xx+dx;if(x2<0||x2>=w)continue;s+=dist[yy*w+x2];k++}}db[y*w+xx]=s/k}
+  const db=new Float32Array(n);box5(dist,db);
   const thr=0;
   const m3=new Uint8Array(n);for(let i=0;i<n;i++)m3[i]=db[i]>thr?1:0;
   // 手や三脚などがつながっていることがあるので、画像の端から離れるまで少しずつ削ってから探し、削った分だけ外へ戻す
-  let c3=null;{let e=m3;for(let k=1;k<=8&&!c3;k++){e=morph(e,true);const c=k>=2?cand(e,0,true):null;
-    if(c){const cx=c.q.reduce((s,p)=>s+p[0],0)/4,cy=c.q.reduce((s,p)=>s+p[1],0)/4;
-      c.q=c.q.map(([px,py])=>{const dx=px-cx,dy=py-cy,l=Math.hypot(dx,dy)||1;return[px+dx/l*k*1.41,py+dy/l*k*1.41]});c3=c}}}
-  const c1=cand(m1),c2=cand(m2);
+  let c3=null;{let e=m3;for(let k=1;k<=8&&!c3;k++){e=morph(e,true);const cs3=k>=2?cand(e,0,true):[];
+    for(const c of cs3){const cx=c.q.reduce((s,p)=>s+p[0],0)/4,cy=c.q.reduce((s,p)=>s+p[1],0)/4;
+      c.q=c.q.map(([px,py])=>{const dx=px-cx,dy=py-cy,l=Math.hypot(dx,dy)||1;return[px+dx/l*k*1.41,py+dy/l*k*1.41]});(c3=c3||[]).push(c)}}}
+  const c1=cand(m1),c2=cand(m2);const all=[...c1,...c2,...(c3||[])];
   // 色の差で見つけた方が明るさで見つけた方を大きく含むなら、それを優先(雑誌の白い部分だけを拾うのを防ぐ)
   // 候補の選び方: 4辺が実際の輪郭(紙と机の境目)にどれだけ沿っているかで評価する。
   // 三脚・コップ・別の紙などを巻き込んだ枠は、辺が何もない所を通るので点が低くなる
-  const gm=new Float32Array(n);for(let y=1;y<h-1;y++)for(let xx=1;xx<w-1;xx++){const i=y*w+xx;
+  const gm=new Float32Array(n),gxa=new Float32Array(n),gya=new Float32Array(n);for(let y=1;y<h-1;y++)for(let xx=1;xx<w-1;xx++){const i=y*w+xx;
     const gx=(Lc[i-w+1]+2*Lc[i+1]+Lc[i+w+1])-(Lc[i-w-1]+2*Lc[i-1]+Lc[i+w-1]),gy=(Lc[i+w-1]+2*Lc[i+w]+Lc[i+w+1])-(Lc[i-w-1]+2*Lc[i-w]+Lc[i-w+1]);
-    const ga=(Ac[i+1]-Ac[i-1])*2,gb=(Bc[i+1]-Bc[i-1])*2,ga2=(Ac[i+w]-Ac[i-w])*2,gb2=(Bc[i+w]-Bc[i-w])*2;gm[i]=Math.hypot(gx,gy)+0.5*(Math.hypot(ga,ga2)+Math.hypot(gb,gb2))}
+    const ga=(Ac[i+1]-Ac[i-1])*2,gb=(Bc[i+1]-Bc[i-1])*2,ga2=(Ac[i+w]-Ac[i-w])*2,gb2=(Bc[i+w]-Bc[i-w])*2;gm[i]=Math.hypot(gx,gy)+0.5*(Math.hypot(ga,ga2)+Math.hypot(gb,gb2));gxa[i]=gx+0.5*(ga+gb);gya[i]=gy+0.5*(ga2+gb2)}
   const support=q=>{let tot=0,minS=1;for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/(len||1),ny=(b[0]-a[0])/(len||1),N=Math.max(12,Math.round(len/3));let hit=0,cnt=0;
       for(let j=1;j<N;j++){const t=j/N,px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t;
         // 画像の端に沿う辺(書類が画面からはみ出している)は評価しない
-        if(px<2||py<2||px>w-3||py>h-3)continue;cnt++;let m=0;for(let o=-2;o<=2;o++){const xx=Math.round(px+nx*o),yy=Math.round(py+ny*o);if(xx>0&&yy>0&&xx<w-1&&yy<h-1){const g=gm[yy*w+xx];if(g>m)m=g}}if(m>60)hit++}
+        if(px<2||py<2||px>w-3||py>h-3){cnt++;hit+=0.25;continue}cnt++;let m=0;for(let o=-2;o<=2;o++){const xx=Math.round(px+nx*o),yy=Math.round(py+ny*o);if(xx>0&&yy>0&&xx<w-1&&yy<h-1){const g=gm[yy*w+xx];if(g>m)m=g}}if(m>60)hit++}
       const sk=cnt?hit/cnt:0.5;tot+=sk;if(sk<minS)minS=sk}return tot/4*0.6+minS*0.4};
   // 連続撮影では直前の書類の位置に近い候補を少し優先する
   const pr=detectQuad.prior;
-  let best2=null,bsc=-1;for(const c of [c1,c2,c3]){if(!c)continue;let sc=support(c.q)+0.2*Math.sqrt(area(c.q)/n);
+  // 輪郭の直線から作る候補: 強い輪郭の画素で直線を投票(ハフ変換)し、ほぼ平行な2組を組み合わせて四角形にする
+  {const D=Math.ceil(Math.hypot(w,h)),NT=180,acc=new Float32Array(NT*(2*D+1)),cs=new Float32Array(NT),sn=new Float32Array(NT);for(let t=0;t<NT;t++){cs[t]=Math.cos(t*Math.PI/NT);sn[t]=Math.sin(t*Math.PI/NT)}
+    const gs=[];for(let i=0;i<n;i+=3)gs.push(gm[i]);gs.sort((a,b)=>a-b);const gth=Math.max(60,gs[Math.floor(gs.length*0.85)]||60);
+    for(let y=2;y<h-2;y++)for(let xx=2;xx<w-2;xx++){const i=y*w+xx,g=gm[i];if(g<gth)continue;let t0=Math.round(Math.atan2(gya[i],gxa[i])*NT/Math.PI);t0=((t0%NT)+NT)%NT;const wv=Math.min(g,400);
+      for(let dt=-5;dt<=5;dt++){const t=(t0+dt+NT)%NT,r=Math.round(xx*cs[t]+y*sn[t])+D;acc[t*(2*D+1)+r]+=wv}}
+    const lines=[];const RW=2*D+1,minV=Math.max(w,h)*30,pk=[];
+    for(let t=0;t<NT;t++)for(let r=1;r<RW-1;r++){const j=t*RW+r,v=acc[j];if(v<minV||v<acc[j-1]||v<acc[j+1])continue;pk.push(j)}
+    pk.sort((a,b)=>acc[b]-acc[a]);const used=new Uint8Array(acc.length);
+    for(const bi of pk){if(lines.length>=18)break;if(used[bi])continue;
+      const t=Math.floor(bi/RW),r=bi%RW-D;lines.push({t,r});
+      for(let dt=-7;dt<=7;dt++)for(let dr=-10;dr<=10;dr++){let t2=t+dt,r2=r+dr;if(t2<0){t2+=NT;r2=-r2}else if(t2>=NT){t2-=NT;r2=-r2}const rr=r2+D;if(rr>=0&&rr<=2*D)used[t2*(2*D+1)+rr]=1}}
+    const adiff=(a,b)=>{const d=Math.abs(a-b)%NT;return Math.min(d,NT-d)};
+    const X=(a,b)=>{const c1=cs[a.t],s1=sn[a.t],c2=cs[b.t],s2=sn[b.t],det=c1*s2-s1*c2;if(Math.abs(det)<1e-3)return null;return[(a.r*s2-s1*b.r)/det,(c1*b.r-a.r*c2)/det]};
+    const pairs=[];for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++)if(adiff(lines[i].t,lines[j].t)<=16)pairs.push([lines[i],lines[j]]);
+    const hq=[];
+    // 粗い評価(各辺12点・輪郭の強さだけ)で候補を絞る
+    const quick=q=>{let t=0;for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4];let hit=0;for(let j=1;j<=12;j++){const f=j/13,x=Math.round(a[0]+(b[0]-a[0])*f),y=Math.round(a[1]+(b[1]-a[1])*f);if(x>0&&y>0&&x<w-1&&y<h-1&&gm[y*w+x]>60)hit++}t+=hit/12}return t/4+0.15*Math.sqrt(area(q)/n)};
+    for(let a=0;a<pairs.length;a++)for(let b=a+1;b<pairs.length;b++){const P=pairs[a],Q=pairs[b],ad=adiff(P[0].t,Q[0].t);if(ad<50||ad>130)continue;
+      const pts=[X(P[0],Q[0]),X(P[0],Q[1]),X(P[1],Q[0]),X(P[1],Q[1])];if(pts.some(p=>!p||p[0]<-w*0.05||p[0]>w*1.05||p[1]<-h*0.05||p[1]>h*1.05))continue;
+      const cx=pts.reduce((s,p)=>s+p[0],0)/4,cy=pts.reduce((s,p)=>s+p[1],0)/4;pts.sort((u,v)=>Math.atan2(u[1]-cy,u[0]-cx)-Math.atan2(v[1]-cy,v[0]-cx));
+      // 左上から時計回りに並べ直す
+      let k0=0,bs0=1e9;pts.forEach((p,i)=>{if(p[0]+p[1]<bs0){bs0=p[0]+p[1];k0=i}});const q=[0,1,2,3].map(i=>pts[(k0+i)%4]);
+      if(area(q)<n*0.08||!q.every((p,i)=>cr(p,q[(i+1)%4],q[(i+2)%4])>0))continue;hq.push({q,score:0,hough:1,pre:quick(q)})}
+    hq.sort((a,b)=>b.pre-a.pre);all.push(...hq.slice(0,25))}
+  // 内側すぐが書類(背景色でない)、外側すぐが背景になっている辺ほど良い
+  const fgAt=(x,y)=>{x=Math.round(x);y=Math.round(y);if(x<0||y<0||x>=w||y>=h)return 0;return db[y*w+x]>0?1:0};
+  const agree=q=>{let t=0,c=0;const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+    for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;let nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;if(nx*((a[0]+b[0])/2-cx)+ny*((a[1]+b[1])/2-cy)<0){nx=-nx;ny=-ny}
+      for(let j=1;j<16;j++){const f=j/16,px=a[0]+(b[0]-a[0])*f,py=a[1]+(b[1]-a[1])*f,ox=px+nx*4,oy=py+ny*4;if(ox<0||oy<0||ox>=w||oy>=h)continue;c++;t+=(fgAt(px-nx*4,py-ny*4)+(1-fgAt(ox,oy)))/2}}return c?t/c:0.5};
+  // 辺の内側と外側の色の違い。外側にも同じ紙が続く辺(見開きの綴じ目・ページ内の枠線)は本の縁ではない
+  const contrast=q=>{const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;let tot=0,mn=1;
+    for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;let nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;if(nx*((a[0]+b[0])/2-cx)+ny*((a[1]+b[1])/2-cy)<0){nx=-nx;ny=-ny}
+      const si=[0,0,0],so=[0,0,0];let ci=0,co=0;
+      for(let j=1;j<14;j++){const f=j/14,px=a[0]+(b[0]-a[0])*f,py=a[1]+(b[1]-a[1])*f;
+        for(const o of [5,9,13]){let x=Math.round(px-nx*o),y=Math.round(py-ny*o);if(x>=0&&y>=0&&x<w&&y<h){const i=y*w+x;si[0]+=Lc[i];si[1]+=Ac[i];si[2]+=Bc[i];ci++}
+          x=Math.round(px+nx*o);y=Math.round(py+ny*o);if(x>=0&&y>=0&&x<w&&y<h){const i=y*w+x;so[0]+=Lc[i];so[1]+=Ac[i];so[2]+=Bc[i];co++}}}
+      let v=0.6;if(ci&&co)v=Math.min(1,Math.hypot((si[0]/ci-so[0]/co)*0.5,si[1]/ci-so[1]/co,si[2]/ci-so[2]/co)/35);tot+=v;if(v<mn)mn=v}
+    return tot/4*0.5+mn*0.5};
+  // 画像の四隅に張り付いた枠(=画面全体)は書類とみなさない
+  const hugs=q=>[[0,0],[w,0],[w,h],[0,h]].every((p,i)=>Math.hypot(q[i][0]-p[0],q[i][1]-p[1])<Math.max(w,h)*0.04);
+  let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;let sc=0.3*support(c.q)+0.55*agree(c.q)+0.15*contrast(c.q)+0.25*Math.sqrt(area(c.q)/n);
+    // 画面の端に角が2つ以上ある枠は、背景や机を巻き込んだ可能性が高いので減点
+    {const e=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e||p[1]<e||p[0]>w-e||p[1]>h-e).length;if(nb>=2)sc-=0.15*nb}
     if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.25*Math.max(0,1-dq/0.15)}
     if(sc>bsc){bsc=sc;best2=c}}
   if(!best2||bsc<0.35)return null;
+  // 仕上げ: 各辺を、すぐ近く(2%以内)の輪郭画素に当てはめ直す(向きの合う輪郭だけを使う)
+  {const q=best2.q,R=Math.max(3,Math.max(w,h)*0.02),cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4,L2=[];let ok=true;
+    for(let k=0;k<4&&ok;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;let nx=-uy,ny=ux;
+      let sw=0,sx=0,sy=0,sxx=0,sxy=0,syy=0;
+      for(let j=2;j<48;j++){const f=0.08+0.84*j/49,px=a[0]+(b[0]-a[0])*f,py=a[1]+(b[1]-a[1])*f;let bo=0,bg=0;
+        for(let o=-R;o<=R;o+=0.5){const x=Math.round(px+nx*o),y=Math.round(py+ny*o);if(x<1||y<1||x>=w-1||y>=h-1)continue;const i=y*w+x,g=gm[i],gl=Math.hypot(gxa[i],gya[i])||1;if(Math.abs((gxa[i]*nx+gya[i]*ny)/gl)<0.8)continue;if(g>bg){bg=g;bo=o}}
+        if(bg>60){const x=px+nx*bo,y=py+ny*bo,wt=Math.min(bg,300);sw+=wt;sx+=wt*x;sy+=wt*y;sxx+=wt*x*x;sxy+=wt*x*y;syy+=wt*y*y}}
+      if(sw<300){L2.push(null);continue}
+      const mx=sx/sw,my=sy/sw,cxx=sxx/sw-mx*mx,cxy=sxy/sw-mx*my,cyy=syy/sw-my*my,th=0.5*Math.atan2(2*cxy,cxx-cyy);
+      const lx=Math.cos(th),ly=Math.sin(th);if(Math.abs(lx*ux+ly*uy)<0.97){L2.push(null);continue}L2.push({p:[mx,my],d:[lx,ly]})}
+    const line=(k)=>L2[k]||{p:q[k],d:[q[(k+1)%4][0]-q[k][0],q[(k+1)%4][1]-q[k][1]]};
+    const I=(A,B)=>{const d=A.d[0]*B.d[1]-A.d[1]*B.d[0];if(Math.abs(d)<1e-6)return null;const t=((B.p[0]-A.p[0])*B.d[1]-(B.p[1]-A.p[1])*B.d[0])/d;return[A.p[0]+A.d[0]*t,A.p[1]+A.d[1]*t]};
+    const nq=[];for(let k=0;k<4;k++){const pt=I(line((k+3)%4),line(k));if(!pt){ok=false;break}nq.push(pt)}
+    if(ok&&nq.every((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])<R*2.5)&&nq.every((p,i)=>cr(p,nq[(i+1)%4],nq[(i+2)%4])>0))best2={q:nq}}
   return best2.q.map(([px,py])=>[Math.min(1,Math.max(0,px/w)),Math.min(1,Math.max(0,py/h))]);
 }
 
