@@ -92,7 +92,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .epos{font:600 15px "Inter Tight",sans-serif;color:#c9cdd2}
 .ed .cv{flex:1;position:relative;min-height:0;touch-action:none;display:grid;place-items:center}
 .ed canvas{position:absolute;inset:0;width:100%;height:100%}
-.ed #edPrev{max-width:100%;max-height:100%;object-fit:contain;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.6);transform-origin:center;will-change:transform;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;pointer-events:none}
+.ed #edPrev{position:absolute;left:0;right:0;top:0;bottom:0;margin:auto;max-width:100%;max-height:100%;object-fit:contain;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.6);transform-origin:center;will-change:transform;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;pointer-events:none}
 .ed .zbadge{white-space:nowrap;padding:0 14px;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;min-height:36px;font-size:14px;border-radius:18px;background:rgba(47,128,255,.92)!important;border:0!important}
 .ed.full{padding:0;gap:0;background:#000}
 .ed.full .etop,.ed.full .hint,.ed.full .tbar,.ed.full .ebot,.ed.full .chips{display:none!important}
@@ -549,9 +549,14 @@ async function openEd(i,from){
 /* スワイプでページ移動、ピンチ/ダブルタップで拡大 */
 let zs=1,zx=0,zy=0,gest=null,lastTap=0,tapT=0;
 // 1回タップで全画面表示(ボタン類を隠して画像だけを大きく)
-function setFull(on){$('ed').classList.toggle('full',on);resetZ();requestAnimationFrame(()=>applyZ(false))}const ptrs=new Map();
+function setFull(on){$('ed').classList.toggle('full',on);resetZ();requestAnimationFrame(()=>{fitPrev();applyZ(false)})}const ptrs=new Map();
 function applyZ(anim){$('eZoom').hidden=!(zs>1.01);const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
 function resetZ(){zs=1;zx=zy=0;applyZ(false)}
+// 画像を枠いっぱいに収まる大きさにする(Safari は grid 内の max-width/max-height:100% が効かないことがあるため直接計算)
+function fitPrev(){const im=$('edPrev'),b=$('edBox');if(!im.naturalWidth||!b.clientWidth||!b.clientHeight)return;
+  const s=Math.min(b.clientWidth/im.naturalWidth,b.clientHeight/im.naturalHeight);im.style.width=Math.floor(im.naturalWidth*s)+'px';im.style.height=Math.floor(im.naturalHeight*s)+'px'}
+$('edPrev').addEventListener('load',fitPrev);addEventListener('resize',()=>{if(editing!==null)fitPrev()});addEventListener('orientationchange',()=>setTimeout(fitPrev,300));
+if(window.ResizeObserver)new ResizeObserver(()=>{if(editing!==null)fitPrev()}).observe($('edBox'));
 $('eZoom').addEventListener('pointerdown',e=>e.stopPropagation());$('eZoom').onclick=()=>{zs=1;zx=zy=0;applyZ(true)};
 function clampZ(){const im=$('edPrev'),b=$('edBox'),lx=Math.max(0,(im.offsetWidth*zs-b.clientWidth)/2),ly=Math.max(0,(im.offsetHeight*zs-b.clientHeight)/2);zx=Math.max(-lx,Math.min(lx,zx));zy=Math.max(-ly,Math.min(ly,zy))}
 const rel=e=>{const r=$('edBox').getBoundingClientRect();return[e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2]};
@@ -577,7 +582,7 @@ function endPtr(e){if(!ptrs.has(e.pointerId))return;const p=ptrs.get(e.pointerId
     if(zs===1){zx=0;applyZ(true)}return}
   if(zs===1){if(Math.abs(dx)>Math.max(50,$('edBox').clientWidth*0.15)||(Math.abs(dx)>30&&dt<250))nav(dx<0?1:-1);else{zx=0;applyZ(true)}}}
 $('edBox').addEventListener('pointerup',endPtr);$('edBox').addEventListener('pointercancel',endPtr);
-function setMode(m){mode=m;if(m==='adjust'){$('ed').classList.remove('full');resetZ()}$('edCv').hidden=m!=='adjust';$('edPrev').hidden=m==='adjust';$('eAdjBar').hidden=m!=='adjust';$('eBar').hidden=m==='adjust';$('eChips').hidden=m!=='filter';
+function setMode(m){mode=m;if(m==='adjust'){$('ed').classList.remove('full');resetZ()}else requestAnimationFrame(fitPrev);$('edCv').hidden=m!=='adjust';$('edPrev').hidden=m==='adjust';$('eAdjBar').hidden=m!=='adjust';$('eBar').hidden=m==='adjust';$('eChips').hidden=m!=='filter';
   $('ePos').textContent=`${editing+1} / ${pages.length}`;
   if(m==='adjust'){$('edHint').textContent='四隅の丸をドラッグして書類の角に合わせてください';requestAnimationFrame(edDraw)}
   if(m==='filter')[...$('eChips').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===cur().filter))}
