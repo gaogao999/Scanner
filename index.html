@@ -703,15 +703,38 @@ async function exportAll(){
   $('parts').innerHTML=built.map((p,i)=>`<div class="part"><b></b><em>${p.from}–${p.to} ページ · ${fmtMB(p.blob.size)}</em><button class="primary" data-k="${i}">保存</button></div>`).join('');
   [...$('parts').querySelectorAll('.part b')].forEach((el,i)=>el.textContent=built[i].name);
   $('saveBtn').disabled=$('saveTop').disabled=false;$('bar').classList.remove('on');
+  shareBatch=0;if(built.length>1){const sa=document.createElement('button');sa.id='saveAll';sa.className='primary';sa.style.cssText='width:100%;margin-bottom:10px;min-height:52px;font-size:17px';sa.textContent=allLabel();sa.onclick=()=>saveAll(sa);$('parts').prepend(sa);
+    const tip=document.createElement('p');tip.className='note';tip.style.margin='0 0 10px';tip.textContent='iPhoneでは共有画面が開くので「"ファイル"に保存」を選ぶと、全部を一度に保存できます。';sa.after(tip)}
   $('parts').querySelector('button').focus();
+}
+function markSaved(k){const p=built[k];if(p.saved)return;p.saved=true;const b=$('parts').querySelector(`button[data-k="${k}"]`);if(b)b.textContent='保存済み ✓';
+  NO[baseName()]=Math.max(NO[baseName()]||0,p.no);saveSet();showNext();
+  const rest=built.filter(b=>!b.saved).length,sa=$('saveAll');if(sa){sa.hidden=!rest;sa.textContent=allLabel()}
+  if(!rest&&!$('nextDocBtn')){$('saveNote').textContent='すべて保存しました。';const nb=document.createElement('button');nb.id='nextDocBtn';nb.className='primary';nb.textContent=`次の書類へ(${fname(nextNo())} から)`;nb.onclick=()=>nextDoc();$('parts').appendChild(nb)}}
+// まとめて保存: iPhone/Android は共有シートで複数ファイルを一度に(「ファイルに保存」)、パソコンは順にダウンロード
+let shareBatch=0;
+const allLabel=()=>{const n=built.filter(b=>!b.saved).length;return shareBatch&&n>shareBatch?`続きをまとめて保存(${shareBatch}個ずつ・残り${n}個)`:`すべてまとめて保存(${n}個)`};
+async function saveAll(btn){
+  const rest=built.map((b,k)=>({b,k})).filter(x=>!x.b.saved);if(!rest.length)return;
+  const batch=shareBatch?rest.slice(0,shareBatch):rest,files=batch.map(x=>new File([x.b.blob],x.b.name,{type:'application/pdf'}));
+  let canShare=false;try{canShare=!!(navigator.canShare&&navigator.share&&navigator.canShare({files}))}catch(e){}
+  if(canShare&&!downloads){
+    try{await navigator.share({files});batch.forEach(x=>markSaved(x.k));
+      if(built.some(b=>!b.saved))$('saveNote').textContent='続きがあります。もう一度「まとめて保存」を押してください。'}
+    catch(e){if(e&&e.name==='AbortError')return;
+      shareBatch=Math.max(1,Math.ceil(batch.length/3));btn.textContent=allLabel();
+      $('saveNote').textContent='一度に共有できる量を超えたため、数個ずつに分けます。もう一度押してください。'}
+    return}
+  btn.disabled=true;
+  for(const x of rest){const b=$('parts').querySelector(`button[data-k="${x.k}"]`);await saveOne(x.k,b||btn);await new Promise(r=>setTimeout(r,700))}
+  btn.disabled=false;
 }
 async function saveOne(k,btn){
   const p=built[k];
   try{
     if(downloads){await downloads.save({filename:p.name,data:p.blob})}
     else{const a=document.createElement('a');a.href=URL.createObjectURL(p.blob);a.download=p.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
-    btn.textContent='保存済み ✓';p.saved=true;NO[baseName()]=Math.max(NO[baseName()]||0,p.no);saveSet();showNext();
-    if(built.every(b=>b.saved)){$('saveNote').textContent='すべて保存しました。';const nb=document.createElement('button');nb.className='primary';nb.textContent=`次の書類へ(${fname(nextNo())} から)`;nb.onclick=()=>nextDoc();$('parts').appendChild(nb)}
+    markSaved(k);
   }catch(e){const c=e&&e.code;btn.textContent=c==='declined'?'もう一度保存':c==='rate_limited'?'少し待って再度':'保存';
     if(c==='host_unavailable')$('saveNote').textContent='このアプリ内では保存できません。ブラウザかパソコンで開いて保存してください。';
     else if(c==='too_large')$('saveNote').textContent='ファイルが大きすぎます。設定で最大サイズを小さくして作り直してください。'}
