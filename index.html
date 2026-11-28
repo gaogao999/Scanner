@@ -68,7 +68,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:10px;display:none}.bar.on{display:block}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 .cam{position:fixed;inset:0;background:#000;z-index:30;display:none;overflow:hidden;color:#fff}
 .cam.on{display:block}
-.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;opacity:.01}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%}.cam video{object-fit:contain;right:auto;bottom:auto}
 .cam .flash{z-index:2;pointer-events:none}
 .cam canvas{touch-action:none}
 .ctop{position:absolute;left:10px;right:10px;top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:6px;z-index:3}
@@ -186,7 +186,6 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
   <video id="camV" playsinline muted autoplay></video>
-  <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
   <div class="flash" id="camFlash"></div>
   <div class="ctop">
@@ -334,11 +333,11 @@ function filter(img,mode){
   return img;
 }
 async function render(p,edge){
-  const bm=await bitmap(p.img),bw=bm.width,bh=bm.height,full=JSON.stringify(p.q)===JSON.stringify(FULL);
+  const own=!p._src,bm=p._src||await bitmap(p.img),bw=bm.width,bh=bm.height,full=JSON.stringify(p.q)===JSON.stringify(FULL);
   // 書類部分の長辺が edge になる倍率。切り抜き前に縮小しすぎないよう元画像は少し大きめに残す
   const[qw,qh]=full?[bw,bh]:quadSize(p.q,bw,bh),s=Math.min(1,edge/Math.max(qw,qh)),pre=full?s:Math.min(1,s*1.5);
   const w=Math.max(1,Math.round(bw*pre)),h=Math.max(1,Math.round(bh*pre)),c=document.createElement('canvas');c.width=w;c.height=h;
-  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);bm.close&&bm.close();
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
   let img=x.getImageData(0,0,w,h);
   if(!full)img=warp(img,w,h,p.q,Math.max(1,Math.round(qw*s)),Math.max(1,Math.round(qh*s)));
   img=filter(img,p.filter);
@@ -439,15 +438,17 @@ function detectQuad(src){
 let queue=Promise.resolve();
 function addBlob(blob,q0){queue=queue.then(()=>addOne(blob,q0)).catch(e=>warn('画像を読み込めませんでした: '+(e&&e.message||e)));return queue}
 async function prep(blob,q0){
-  const bm=await bitmap(blob),sc=Math.min(1,4000/Math.max(bm.width,bm.height));
-  const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close();
+  let c;
+  if(blob instanceof HTMLCanvasElement&&Math.max(blob.width,blob.height)<=4100)c=blob; // カメラの撮影画像はそのまま使う(読み直し・縮小しない)
+  else{const bm=await bitmap(blob),sc=Math.min(1,4100/Math.max(bm.width,bm.height));
+    c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close()}
   let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
-  return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice())};
+  return{img:await toBlob(c,0.92),q:q||FULL.map(a=>a.slice()),c};
 }
 async function addOne(blob,q0){
-  const{img,q}=await prep(blob,q0);
+  const{img,q,c}=await prep(blob,q0);
   const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img,rot:0,filter:S.filter,q};
-  p.thumb=await toBlob(await render(p,420),0.8);
+  p._src=c;try{p.thumb=await toBlob(await render(p,420),0.8)}finally{delete p._src}
   pages.push(p);draw();showLast(p);if(await persist(p))await diskBack(p);checkQuota();return p;
 }
 function showLast(p){const u=URL.createObjectURL(p.thumb),im=$('last');if(im.dataset.u)URL.revokeObjectURL(im.dataset.u);im.dataset.u=u;im.src=u;im.hidden=!!stream;$('empty').hidden=true}
@@ -458,8 +459,9 @@ $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value
 /* 映像の本当の縦横サイズ。iPhone の Safari は videoWidth/videoHeight を実際と逆(横長)に報告することがあるので、
    実際にフレームを画像にして大きさを確かめる。設定で手動の入れ替えもできる */
 let trueDim=null,probing=false,probeAt=0;
+$('camV').addEventListener('resize',()=>{probeDim();lastBox='';setTimeout(placeVid,50)});addEventListener('resize',()=>{lastBox='';if(stream)placeVid()});
 async function probeDim(){const v=$('camV');if(probing||!v.videoWidth)return;probing=true;probeAt=Date.now();
-  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height)trueDim=[bm.width,bm.height];bm.close&&bm.close()}catch(e){}probing=false}
+  try{const bm=await createImageBitmap(v);if(bm.width&&bm.height){trueDim=[bm.width,bm.height];lastBox='';placeVid()}bm.close&&bm.close()}catch(e){}probing=false}
 function vdim(){const v=$('camV');let w=v.videoWidth,h=v.videoHeight;if(trueDim&&trueDim[0]*trueDim[1]>0){w=trueDim[0];h=trueDim[1]}if(S.swapDim)[w,h]=[h,w];return[w,h]}
 // 映像を本当の縦横比で縮小して canvas にする(書類検出用)
 function vframe(maxEdge){const v=$('camV'),[w,h]=vdim(),k=Math.min(1,maxEdge/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c}
@@ -489,7 +491,7 @@ async function openCam(){
   unlockAudio();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
   catch(e){stream=null;liveOK=false;$('shutSub').textContent='この画面ではライブカメラを使えません。もう一度押すと端末のカメラが開きます';return false}
-  const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);trueDim=null;setTimeout(probeDim,300);
+  const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);trueDim=null;setTimeout(probeDim,300);setTimeout(probeDim,1500);
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   keepAwake(true);camRes=resInfo();
@@ -501,8 +503,8 @@ const qd=(a,b)=>a&&b?Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][
 function tick(){
   const v=$('camV');if(!v.videoWidth||shooting)return;
   // 画面の動き(前のフレームとの差)
-  const sg=sig(v);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
-  if(Date.now()-probeAt>2500)probeDim();
+  const fr=vframe(480),sg=sig(fr);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
+  if(Date.now()-probeAt>15000)probeDim();
   {const ri=resInfo();if(ri!==camRes){camRes=ri;camUI()}}
   if(lockMismatch()){lastQ=dispQ=null;stableN=0;$('camMsg').textContent='枠を固定したときと本体の向きが違います。向きを戻すか、枠を合わせ直してください';$('cRing').classList.remove('on');drawOv();return}
   if(locked()){
@@ -512,7 +514,7 @@ function tick(){
     $('camMsg').textContent=!armed?'次のページをめくってください':S.autoShot?(stableN>=2?'そのまま動かさないでください':'ページが止まると撮影します'):'シャッターを押してください';
     $('cRing').classList.toggle('on',armed&&S.autoShot&&stableN>=2);drawOv();
     if(armed&&S.autoShot&&stableN>=5)shoot(q);return}
-  let q=null;try{q=detectQuad(vframe(640))}catch(e){}
+  let q=null;try{q=detectQuad(fr)}catch(e){}
   if(q){nullN=0;stableN=qd(q,lastQ)<0.025?stableN+1:0;lastQ=q;dispQ=dispQ?dispQ.map((p,i)=>[p[0]*0.5+q[i][0]*0.5,p[1]*0.5+q[i][1]*0.5]):q}
   else{nullN++;stableN=0;if(nullN>2){dispQ=null;lastQ=null}}
   // 撮影後は、書類が替わる(消える・動く・中身が変わる)まで次の自動撮影を待つ
@@ -530,11 +532,11 @@ function tick(){
 function vidRect(){const v=$('camV'),c=$('cam'),W=c.clientWidth,H=c.clientHeight;if(!v.videoWidth||!W)return null;
   const cr=c.getBoundingClientRect(),top=Math.max(0,document.querySelector('.ctop').getBoundingClientRect().bottom-cr.top+14),bot=Math.min(H,document.querySelector('.cbot').getBoundingClientRect().top-cr.top-14);
   const aw=W-24,ah=Math.max(100,bot-top),[vw,vh]=vdim(),s=Math.min(aw/vw,ah/vh),dw=vw*s,dh=vh*s;return{ox:(W-dw)/2,oy:top+(ah-dh)/2,dw,dh,W,H}}
-let paintOn=false;
-function paint(){if(!stream){paintOn=false;return}paintOn=true;const v=$('camV'),c=$('camP'),R=vidRect();
-  if(R&&v.readyState>=2){const dpr=Math.min(2,devicePixelRatio||1),cw=Math.round(R.W*dpr),ch=Math.round(R.H*dpr);if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch}
-    const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.fillStyle='#000';x.fillRect(0,0,R.W,R.H);x.drawImage(v,R.ox,R.oy,R.dw,R.dh)}
-  requestAnimationFrame(paint)}
+// 映像の表示: video 要素を本当の縦横比の矩形に置く(毎フレーム canvas に描くより軽い)
+let paintOn=false,lastBox='';
+function placeVid(){const R=vidRect();if(!R)return;const b=`${R.ox}|${R.oy}|${R.dw}|${R.dh}`;if(b===lastBox)return;lastBox=b;const v=$('camV');
+  v.style.left=R.ox+'px';v.style.top=R.oy+'px';v.style.width=R.dw+'px';v.style.height=R.dh+'px'}
+function paint(){paintOn=false;placeVid()}
 /* 位置固定の枠をカメラ画面で直接調整: 角をドラッグ、枠の内側をドラッグで全体を移動 */
 let ovMap=null,lkDrag=null;
 const ovPt=e=>{const r=$('camO').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -552,7 +554,7 @@ const lkEnd=()=>{if(!lkDrag)return;lkDrag=null;saveSet();armed=true;stableN=0;$(
 $('camO').addEventListener('pointerup',lkEnd);$('camO').addEventListener('pointercancel',lkEnd);
 function drawOv(){
   const ov=$('camO'),v=$('camV'),r=ov.getBoundingClientRect(),dpr=devicePixelRatio||1;ov.width=r.width*dpr;ov.height=r.height*dpr;const x=ov.getContext('2d');x.scale(dpr,dpr);
-  const R=vidRect();if(!dispQ||!R)return;const cr=$('cam').getBoundingClientRect(),dw=R.dw,dh=R.dh,ox=R.ox+cr.left-r.left,oy=R.oy+cr.top-r.top;
+  placeVid();const R=vidRect();if(!dispQ||!R)return;const cr=$('cam').getBoundingClientRect(),dw=R.dw,dh=R.dh,ox=R.ox+cr.left-r.left,oy=R.oy+cr.top-r.top;
   x.beginPath();dispQ.forEach(([u,w2],i)=>{const px=ox+u*dw,py=oy+w2*dh;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();
   const ac=locked()?['rgba(31,170,90,.2)','#1faa5a']:['rgba(47,128,255,.22)','#2f80ff'];x.fillStyle=armed?ac[0]:'rgba(255,255,255,.12)';x.fill();x.strokeStyle=armed?ac[1]:'rgba(255,255,255,.7)';x.lineWidth=armed&&stableN>=2?4:2.5;x.stroke();ovMap={ox,oy,dw,dh};
   if(locked())for(const[u,w2]of dispQ){x.beginPath();x.arc(ox+u*dw,oy+w2*dh,13,0,7);x.fillStyle='rgba(31,170,90,.35)';x.fill();x.lineWidth=3;x.strokeStyle='#1faa5a';x.stroke()}
@@ -561,12 +563,12 @@ async function shoot(q){
   const v=$('camV');if(!v.videoWidth||shooting)return;shooting=true;
   const[VW,VH]=vdim(),c=document.createElement('canvas');c.width=VW;c.height=VH;c.getContext('2d').drawImage(v,0,0,VW,VH);
   const f=$('camFlash');f.classList.remove('on');void f.offsetWidth;f.classList.add('on');shutterSound();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
-  capQ=q||detectQuad(c);capSig=sig(v);armed=false;stableN=0;$('camMsg').textContent='撮影しました';
+  capQ=q||detectQuad(c);capSig=sig(c);armed=false;stableN=0;$('camMsg').textContent='撮影しました';
   // 対応端末(Android Chrome など)では動画フレームより高解像度の静止画を撮る
   let blob=null,q0=capQ;
   try{if(window.ImageCapture&&stream){const ph=await new ImageCapture(stream.getVideoTracks()[0]).takePhoto();const bm=await createImageBitmap(ph);
     if(bm.width>c.width){blob=ph;if(Math.abs(bm.width/bm.height-c.width/c.height)>0.02)q0=null}bm.close&&bm.close()}}catch(e){}
-  if(!blob)blob=await toBlob(c,0.95);shooting=false;await addBlob(blob,q0);camUI();
+  if(!blob)blob=c;shooting=false;await addBlob(blob,q0);camUI();
 }
 $('cShot').onclick=()=>{unlockAudio();shoot(locked()?S.refQ:lastQ)};
 $('cLock').onclick=()=>{
