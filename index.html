@@ -92,6 +92,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 .ed .cv{flex:1;position:relative;min-height:0;touch-action:none;display:grid;place-items:center}
 .ed canvas{position:absolute;inset:0;width:100%;height:100%}
 .ed #edPrev{max-width:100%;max-height:100%;object-fit:contain;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.6);transform-origin:center;will-change:transform;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;pointer-events:none}
+.ed .zbadge{white-space:nowrap;padding:0 14px;position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2;min-height:36px;font-size:14px;border-radius:18px;background:rgba(47,128,255,.92)!important;border:0!important}
 .ed .cv{overflow:hidden;user-select:none;-webkit-user-select:none}
 .ed .hint{color:#c9cdd2;text-align:center;font-size:13px;margin:0;min-height:20px}
 .tbar{display:flex;justify-content:space-around;background:#1c1e21;border-radius:28px;padding:6px;max-width:520px;width:100%;margin:0 auto}
@@ -197,7 +198,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
     <label class="btn ghost">撮り直し<input type="file" accept="image/*" capture="environment" id="retakeIn" aria-label="撮り直し"></label>
   </div>
   <p class="hint" id="edHint"></p>
-  <div class="cv" id="edBox"><canvas id="edCv" hidden></canvas><img id="edPrev" alt="処理後のページ"></div>
+  <div class="cv" id="edBox"><button class="zbadge" id="eZoom" hidden>拡大中・タップで全体表示</button><canvas id="edCv" hidden></canvas><img id="edPrev" alt="処理後のページ"></div>
   <div class="chips" id="eChips" hidden><button data-f="doc">文書</button><button data-f="bw">白黒2値</button><button data-f="gray">グレー</button><button data-f="enhance">カラー</button><button data-f="none">元の色</button></div>
   <div class="adjbar" id="eAdjBar" hidden><button id="eAuto">自動検出</button><button id="eReset">全体</button><button class="primary" id="eAdjOk">OK</button></div>
   <div class="tbar" id="eBar">
@@ -527,8 +528,9 @@ async function openEd(i,from){
 }
 /* スワイプでページ移動、ピンチ/ダブルタップで拡大 */
 let zs=1,zx=0,zy=0,gest=null,lastTap=0;const ptrs=new Map();
-function applyZ(anim){const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
+function applyZ(anim){$('eZoom').hidden=!(zs>1.01);const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
 function resetZ(){zs=1;zx=zy=0;applyZ(false)}
+$('eZoom').addEventListener('pointerdown',e=>e.stopPropagation());$('eZoom').onclick=()=>{zs=1;zx=zy=0;applyZ(true)};
 function clampZ(){const im=$('edPrev'),b=$('edBox'),lx=Math.max(0,(im.offsetWidth*zs-b.clientWidth)/2),ly=Math.max(0,(im.offsetHeight*zs-b.clientHeight)/2);zx=Math.max(-lx,Math.min(lx,zx));zy=Math.max(-ly,Math.min(ly,zy))}
 const rel=e=>{const r=$('edBox').getBoundingClientRect();return[e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2]};
 function startGest(){const a=[...ptrs.values()];
@@ -560,7 +562,7 @@ function setMode(m){mode=m;if(m==='adjust')resetZ();$('edCv').hidden=m!=='adjust
 async function refresh(){
   const p=cur(),t=++rendering;let u=cacheGet(p);
   if(!u){$('edHint').textContent='処理中…';u=await preview(p)}
-  if(t!==rendering||cur()!==p)return;$('edPrev').src=u;
+  if(t!==rendering||cur()!==p)return;if($('edPrev').src!==u){$('edPrev').src=u;resetZ()}
   $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'左右にスワイプで前後のページ・ダブルタップ/ピンチで拡大':'ダブルタップ/ピンチで拡大';
 }
 async function savePage(){const p=cur();p.thumb=await toBlob(await render(p,420),0.8);if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
@@ -578,12 +580,12 @@ function edDraw(){
 const cvPt=e=>{const r=$('edCv').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 $('edCv').addEventListener('pointerdown',e=>{const[px,py]=cvPt(e);let best=-1,bd=44;edQ.forEach(([u,v],i)=>{const d=Math.hypot(box.x+u*box.w-px,box.y+v*box.h-py);if(d<bd){bd=d;best=i}});drag=best;if(drag>=0)e.target.setPointerCapture(e.pointerId)});
 $('edCv').addEventListener('pointermove',e=>{if(drag<0)return;const[px,py]=cvPt(e);edQ[drag]=[Math.min(1,Math.max(0,(px-box.x)/box.w)),Math.min(1,Math.max(0,(py-box.y)/box.h))];edDraw()});
-$('edCv').addEventListener('pointerup',()=>drag=-1);
+$('edCv').addEventListener('pointerup',()=>drag=-1);$('edCv').addEventListener('pointercancel',()=>drag=-1);
 addEventListener('resize',edDraw);
 $('eAdj').onclick=async()=>{if(!edImg)edImg=await bitmap(cur().img);edQ=cur().q.map(a=>a.slice());setMode('adjust')};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
 $('eAuto').onclick=()=>{const q=detectQuad(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
-$('eAdjOk').onclick=async()=>{cur().q=edQ;setMode('review');await refresh();savePage()};
+$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());setMode('review');await refresh();savePage()};
 $('eFil').onclick=()=>setMode(mode==='filter'?'review':'filter');
 $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;cur().filter=b.dataset.f;setMode('filter');await refresh();savePage()};
 $('eRot').onclick=async()=>{const p=cur();p.rot=(p.rot+90)%360;await refresh();savePage()};
