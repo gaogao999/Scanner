@@ -704,7 +704,7 @@ async function exportAll(){
   [...$('parts').querySelectorAll('.part b')].forEach((el,i)=>el.textContent=built[i].name);
   $('saveBtn').disabled=$('saveTop').disabled=false;$('bar').classList.remove('on');
   shareBatch=0;if(built.length>1){const sa=document.createElement('button');sa.id='saveAll';sa.className='primary';sa.style.cssText='width:100%;margin-bottom:10px;min-height:52px;font-size:17px';sa.textContent=allLabel();sa.onclick=()=>saveAll(sa);$('parts').prepend(sa);
-    const tip=document.createElement('p');tip.className='note';tip.style.margin='0 0 10px';tip.textContent='iPhoneでは共有画面が開くので「"ファイル"に保存」を選ぶと、全部を一度に保存できます。';sa.after(tip)}
+    const tip=document.createElement('p');tip.className='note';tip.style.margin='0 0 10px';tip.textContent=window.showDirectoryPicker?'保存先のフォルダを選ぶと、全部をそこに保存します。':'共有画面が開いたら「"ファイル"に保存」→ 保存先のフォルダを選んで「保存」を押してください(全部が一度に保存されます)。';sa.after(tip)}
   $('parts').querySelector('button').focus();
 }
 function markSaved(k){const p=built[k];if(p.saved)return;p.saved=true;const b=$('parts').querySelector(`button[data-k="${k}"]`);if(b)b.textContent='保存済み ✓';
@@ -713,14 +713,20 @@ function markSaved(k){const p=built[k];if(p.saved)return;p.saved=true;const b=$(
   if(!rest&&!$('nextDocBtn')){$('saveNote').textContent='すべて保存しました。';const nb=document.createElement('button');nb.id='nextDocBtn';nb.className='primary';nb.textContent=`次の書類へ(${fname(nextNo())} から)`;nb.onclick=()=>nextDoc();$('parts').appendChild(nb)}}
 // まとめて保存: iPhone/Android は共有シートで複数ファイルを一度に(「ファイルに保存」)、パソコンは順にダウンロード
 let shareBatch=0;
-const allLabel=()=>{const n=built.filter(b=>!b.saved).length;return shareBatch&&n>shareBatch?`続きをまとめて保存(${shareBatch}個ずつ・残り${n}個)`:`すべてまとめて保存(${n}個)`};
+const allLabel=()=>{const n=built.filter(b=>!b.saved).length;return shareBatch&&n>shareBatch?`続きを保存先を選んで保存(${shareBatch}個ずつ・残り${n}個)`:`保存先を選んで全部保存(${n}個)`};
 async function saveAll(btn){
   const rest=built.map((b,k)=>({b,k})).filter(x=>!x.b.saved);if(!rest.length)return;
+  if(window.showDirectoryPicker&&!downloads){
+    // パソコン(Chrome/Edge): フォルダを選んで全部をそこへ書き込む(前回のフォルダが最初に開く)
+    let dir;try{dir=await showDirectoryPicker({id:'cscan',mode:'readwrite'})}catch(e){if(e&&e.name==='AbortError')return;dir=null}
+    if(dir){btn.disabled=true;try{for(const x of rest){$('saveNote').textContent=`保存中… ${x.b.name}`;const fh=await dir.getFileHandle(x.b.name,{create:true}),w=await fh.createWritable();await w.write(x.b.blob);await w.close();markSaved(x.k)}
+        if(!built.some(b=>!b.saved))$('saveNote').textContent=`「${dir.name}」フォルダにすべて保存しました。`}
+      catch(e){$('saveNote').textContent='保存できませんでした: '+(e&&e.message||e)}btn.disabled=false;return}}
   const batch=shareBatch?rest.slice(0,shareBatch):rest,files=batch.map(x=>new File([x.b.blob],x.b.name,{type:'application/pdf'}));
   let canShare=false;try{canShare=!!(navigator.canShare&&navigator.share&&navigator.canShare({files}))}catch(e){}
   if(canShare&&!downloads){
     try{await navigator.share({files});batch.forEach(x=>markSaved(x.k));
-      if(built.some(b=>!b.saved))$('saveNote').textContent='続きがあります。もう一度「まとめて保存」を押してください。'}
+      if(built.some(b=>!b.saved))$('saveNote').textContent='続きがあります。もう一度ボタンを押してください。'}
     catch(e){if(e&&e.name==='AbortError')return;
       shareBatch=Math.max(1,Math.ceil(batch.length/3));btn.textContent=allLabel();
       $('saveNote').textContent='一度に共有できる量を超えたため、数個ずつに分けます。もう一度押してください。'}
@@ -733,6 +739,10 @@ async function saveOne(k,btn){
   const p=built[k];
   try{
     if(downloads){await downloads.save({filename:p.name,data:p.blob})}
+    else if(window.showSaveFilePicker&&!btn.dataset.dl){
+      // パソコン(Chrome/Edge): 保存先とファイル名を選ぶ画面
+      let fh;try{fh=await showSaveFilePicker({suggestedName:p.name,id:'cscan',types:[{description:'PDF',accept:{'application/pdf':['.pdf']}}]})}catch(e){if(e&&e.name==='AbortError')return;btn.dataset.dl='1';throw e}
+      const w=await fh.createWritable();await w.write(p.blob);await w.close()}
     else{
       // iPhone/Android: 共有シートで保存(「"ファイル"に保存」)。Safari が PDF をそのまま表示してしまうのを防ぐ
       const f=new File([p.blob],p.name,{type:'application/pdf'});let cs=false;try{cs=!!(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]}))}catch(e){}
