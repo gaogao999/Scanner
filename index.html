@@ -357,7 +357,7 @@ function box5(a,o){const w=box5.w,h=box5.h,t=new Float32Array(w*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,k=0;for(let d=-2;d<=2;d++){const yy=y+d;if(yy>=0&&yy<h){s+=t[yy*w+x];k++}}o[y*w+x]=s/k}}
 function detectQuad(src){
   const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw||!sh)return null;
-  const sc=320/Math.max(sw,sh),w=Math.max(8,Math.round(sw*sc)),h=Math.max(8,Math.round(sh*sc)),n=w*h;
+  const sc=360/Math.max(sw,sh),w=Math.max(8,Math.round(sw*sc)),h=Math.max(8,Math.round(sh*sc)),n=w*h;
   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);box5.w=w;box5.h=h;
   const d=x.getImageData(0,0,w,h).data,g=new Float32Array(n),b=new Float32Array(n);
   // 明るくて色の薄いもの(紙)ほど高い値に
@@ -367,7 +367,11 @@ function detectQuad(src){
   const hist=new Float64Array(256);for(let i=0;i<n;i++)hist[Math.max(0,Math.min(255,b[i]|0))]++;
   let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,best=0,t=128;
   for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;t=i}}
-  const morph=(a,er)=>{const o=new Uint8Array(n);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){let v=er?1:0;for(let dy=-1;dy<=1&&(er?v:!v);dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,x2=xx+dx;const q=(yy<0||yy>=h||x2<0||x2>=w)?0:a[yy*w+x2];if(er&&!q){v=0;break}if(!er&&q){v=1;break}}o[y*w+xx]=v}return o};
+  // 3x3 の膨張・収縮(画像の外は0)。横→縦に分けて計算し高速化
+  const mt=new Uint8Array(n);
+  const morph=(a,er)=>{const o=new Uint8Array(n);
+    for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){const l=x>0?a[r+x-1]:0,c=a[r+x],rr=x<w-1?a[r+x+1]:0;mt[r+x]=er?(l&c&rr):(l|c|rr)}}
+    for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){const u=y>0?mt[r-w+x]:0,c=mt[r+x],dn=y<h-1?mt[r+w+x]:0;o[r+x]=er?(u&c&dn):(u|c|dn)}}return o};
   const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
   const area=q=>{let a=0;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4];a+=p[0]*r[1]-r[0]*p[1]}return a/2};
   const lab=new Int32Array(n),st=new Int32Array(n);
@@ -436,7 +440,8 @@ function detectQuad(src){
   // 多い色から順に、外周の60%を占めるまでを背景色とする(少しだけ写った椅子や手は背景扱いしない)
   const cs=[];for(let k=0;k<K;k++){const ds=[];idx.forEach((i,j)=>{if(asg[j]===k)ds.push(dc(i,cen[k]))});if(ds.length){ds.sort((p,q)=>p-q);cs.push({c:cen[k],n:ds.length,t:Math.min(30,Math.max(18,ds[Math.floor(ds.length*0.9)]*1.5))})}}
   cs.sort((p,q)=>q.n-p.n);const cl2=[];let cov=0;for(const c of cs){if(cov>=idx.length*0.6)break;cl2.push(c);cov+=c.n}
-  const dist=new Float32Array(n);for(let i=0;i<n;i++){let m=1e9;for(const c of cl2){const v=dc(i,c.c)-c.t;if(v<m)m=v}dist[i]=m}
+  const dist=new Float32Array(n),NC=cl2.length,cc=cl2.map(c=>c.c),ct=cl2.map(c=>c.t);
+  for(let i=0;i<n;i++){const l=Lc[i]*LW,aa=Ac[i],bb=Bc[i];let m=1e9;for(let k=0;k<NC;k++){const c=cc[k],dl=l-c[0],da=aa-c[1],dbb=bb-c[2],v=Math.sqrt(dl*dl+da*da+dbb*dbb)-ct[k];if(v<m)m=v}dist[i]=m}
   const db=new Float32Array(n);box5(dist,db);
   const thr=0;
   const m3=new Uint8Array(n);for(let i=0;i<n;i++)m3[i]=db[i]>thr?1:0;
@@ -450,7 +455,7 @@ function detectQuad(src){
   // 三脚・コップ・別の紙などを巻き込んだ枠は、辺が何もない所を通るので点が低くなる
   const gm=new Float32Array(n),gxa=new Float32Array(n),gya=new Float32Array(n);for(let y=1;y<h-1;y++)for(let xx=1;xx<w-1;xx++){const i=y*w+xx;
     const gx=(Lc[i-w+1]+2*Lc[i+1]+Lc[i+w+1])-(Lc[i-w-1]+2*Lc[i-1]+Lc[i+w-1]),gy=(Lc[i+w-1]+2*Lc[i+w]+Lc[i+w+1])-(Lc[i-w-1]+2*Lc[i-w]+Lc[i-w+1]);
-    const ga=(Ac[i+1]-Ac[i-1])*2,gb=(Bc[i+1]-Bc[i-1])*2,ga2=(Ac[i+w]-Ac[i-w])*2,gb2=(Bc[i+w]-Bc[i-w])*2;gm[i]=Math.hypot(gx,gy)+0.5*(Math.hypot(ga,ga2)+Math.hypot(gb,gb2));gxa[i]=gx+0.5*(ga+gb);gya[i]=gy+0.5*(ga2+gb2)}
+    const ga=(Ac[i+1]-Ac[i-1])*2,gb=(Bc[i+1]-Bc[i-1])*2,ga2=(Ac[i+w]-Ac[i-w])*2,gb2=(Bc[i+w]-Bc[i-w])*2;gm[i]=Math.sqrt(gx*gx+gy*gy)+0.5*(Math.sqrt(ga*ga+ga2*ga2)+Math.sqrt(gb*gb+gb2*gb2));gxa[i]=gx+0.5*(ga+gb);gya[i]=gy+0.5*(ga2+gb2)}
   const support=q=>{let tot=0,minS=1;for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/(len||1),ny=(b[0]-a[0])/(len||1),N=Math.max(12,Math.round(len/3));let hit=0,cnt=0;
       for(let j=1;j<N;j++){const t=j/N,px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t;
         // 画像の端に沿う辺(書類が画面からはみ出している)は評価しない
@@ -458,10 +463,16 @@ function detectQuad(src){
       const sk=cnt?hit/cnt:0.5;tot+=sk;if(sk<minS)minS=sk}return tot/4*0.6+minS*0.4};
   // 連続撮影では直前の書類の位置に近い候補を少し優先する
   const pr=detectQuad.prior;
+  const Ls=[];for(let i=0;i<n;i+=5)Ls.push(Lc[i]);Ls.sort((a,b)=>a-b);const Lhi=Ls[Math.floor(Ls.length*0.9)]||200;
+  const PM=new Uint8Array(n);for(let i=0;i<n;i++){const a=Ac[i],b=Bc[i],lim=Math.max(22,Lc[i]*0.16);PM[i]=Lc[i]>Lhi*0.72&&a*a+b*b<lim*lim?1:0}
+  const isP=i=>PM[i];
+  // 紙と紙以外の境目になっている輪郭か(輪郭の向きに沿って両側を見る)
+  const pbnd=(xx,y,i)=>{const gl=Math.hypot(gxa[i],gya[i])||1,ux=gxa[i]/gl,uy=gya[i]/gl;const x1=Math.round(xx+ux*3),y1=Math.round(y+uy*3),x2=Math.round(xx-ux*3),y2=Math.round(y-uy*3);
+    if(x1<0||y1<0||x1>=w||y1>=h||x2<0||y2<0||x2>=w||y2>=h)return 0;return PM[y1*w+x1]!==PM[y2*w+x2]?1:0};
   // 輪郭の直線から作る候補: 強い輪郭の画素で直線を投票(ハフ変換)し、ほぼ平行な2組を組み合わせて四角形にする
   {const D=Math.ceil(Math.hypot(w,h)),NT=180,acc=new Float32Array(NT*(2*D+1)),cs=new Float32Array(NT),sn=new Float32Array(NT);for(let t=0;t<NT;t++){cs[t]=Math.cos(t*Math.PI/NT);sn[t]=Math.sin(t*Math.PI/NT)}
     const gs=[];for(let i=0;i<n;i+=3)gs.push(gm[i]);gs.sort((a,b)=>a-b);const gth=Math.max(60,gs[Math.floor(gs.length*0.85)]||60);
-    for(let y=2;y<h-2;y++)for(let xx=2;xx<w-2;xx++){const i=y*w+xx,g=gm[i];if(g<gth)continue;let t0=Math.round(Math.atan2(gya[i],gxa[i])*NT/Math.PI);t0=((t0%NT)+NT)%NT;const wv=Math.min(g,400);
+    for(let y=2;y<h-2;y++)for(let xx=2;xx<w-2;xx++){const i=y*w+xx,g=gm[i];if(g<gth)continue;let t0=Math.round(Math.atan2(gya[i],gxa[i])*NT/Math.PI);t0=((t0%NT)+NT)%NT;const wv=Math.min(g,400)*(pbnd(xx,y,i)?3:1);
       for(let dt=-5;dt<=5;dt++){const t=(t0+dt+NT)%NT,r=Math.round(xx*cs[t]+y*sn[t])+D;acc[t*(2*D+1)+r]+=wv}}
     const lines=[];const RW=2*D+1,minV=Math.max(w,h)*30,pk=[];
     for(let t=0;t<NT;t++)for(let r=1;r<RW-1;r++){const j=t*RW+r,v=acc[j];if(v<minV||v<acc[j-1]||v<acc[j+1])continue;pk.push(j)}
@@ -499,8 +510,6 @@ function detectQuad(src){
   // 枠の内側がどれだけ書類(背景色でない所)で埋まっているか。机が三角に入り込んだ枠は低くなる
   const fillQ=q=>{let f=0,c=0;for(let i=1;i<14;i++)for(let j=1;j<14;j++){const u=i/14,v=j/14,x=(1-u)*(1-v)*q[0][0]+u*(1-v)*q[1][0]+u*v*q[2][0]+(1-u)*v*q[3][0],y=(1-u)*(1-v)*q[0][1]+u*(1-v)*q[1][1]+u*v*q[2][1]+(1-u)*v*q[3][1];c++;f+=fgAt(x,y)}return f/c};
   // 紙らしさ(明るく色味が薄い)。辺の内側が紙で外側が紙でない(木目・床・影)ほど良い
-  const Ls=[];for(let i=0;i<n;i+=5)Ls.push(Lc[i]);Ls.sort((a,b)=>a-b);const Lhi=Ls[Math.floor(Ls.length*0.9)]||200;
-  const isP=i=>Lc[i]>Lhi*0.72&&Math.hypot(Ac[i],Bc[i])<Math.max(22,Lc[i]*0.16)?1:0;
   const paperEdge=q=>{const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;let tot=0,mn=1;
     for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;let nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;if(nx*((a[0]+b[0])/2-cx)+ny*((a[1]+b[1])/2-cy)<0){nx=-nx;ny=-ny}
       let pi=0,po=0,ci=0,co=0;
@@ -511,11 +520,22 @@ function detectQuad(src){
     return tot/4*0.5+mn*0.5};
   // 枠の内側の紙らしさ(本のページは大部分が白っぽい。表紙・机・別の物は低い)
   const paperFill=q=>{let f=0,c=0;for(let i=1;i<16;i++)for(let j=1;j<16;j++){const u=i/16,v=j/16,x=Math.round((1-u)*(1-v)*q[0][0]+u*(1-v)*q[1][0]+u*v*q[2][0]+(1-u)*v*q[3][0]),y=Math.round((1-u)*(1-v)*q[0][1]+u*(1-v)*q[1][1]+u*v*q[2][1]+(1-u)*v*q[3][1]);if(x<0||y<0||x>=w||y>=h)continue;c++;f+=isP(y*w+x)}return c?f/c:0};
+  // 辺に沿って「紙の境目の輪郭」がある割合
+  const bsup=q=>{let tot=0,mn=1;for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;let hit=0,cnt=0;
+      for(let j=1;j<24;j++){const t=j/24,px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t;if(px<2||py<2||px>w-3||py>h-3)continue;cnt++;
+        for(let o=-2;o<=2;o++){const x=Math.round(px+nx*o),y=Math.round(py+ny*o);if(x>0&&y>0&&x<w-1&&y<h-1){const i=y*w+x;if(gm[i]>50&&pbnd(x,y,i)){hit++;break}}}}
+      const v=cnt?hit/cnt:0.3;tot+=v;if(v<mn)mn=v}return tot/4*0.6+mn*0.4};
+  // 角の形(透視で歪んでも直角から大きく外れない)
+  const rectq=q=>{let m=0;for(let k=0;k<4;k++){const a=q[(k+3)%4],b=q[k],c=q[(k+1)%4],v1=[a[0]-b[0],a[1]-b[1]],v2=[c[0]-b[0],c[1]-b[1]];const cs=Math.abs(v1[0]*v2[0]+v1[1]*v2[1])/((Math.hypot(...v1)*Math.hypot(...v2))||1);if(cs>m)m=cs}return 1-m};
   // 画像の四隅に張り付いた枠(=画面全体)は書類とみなさない
   const hugs=q=>[[0,0],[w,0],[w,h],[0,h]].every((p,i)=>Math.hypot(q[i][0]-p[0],q[i][1]-p[1])<Math.max(w,h)*0.04);
+  const KEEP=25;
+  // まず軽い評価(輪郭への沿い方と大きさ)で上位に絞ってから、重い評価をかける
+  const pool=all.filter(c=>c&&!hugs(c.q));for(const c of pool)c._pre=support(c.q)+0.5*Math.sqrt(area(c.q)/n);pool.sort((a,b)=>b._pre-a._pre);all.length=0;all.push(...pool.slice(0,KEEP));
   const TIE=0.004;let best2=null,bsc=-1;for(const c of all){if(!c||hugs(c.q))continue;// 重みは実写サンプルとその加工画像・合成画像で合格率が最も高くなるよう求めた値
     const e0=Math.max(w,h)*0.015,nb=c.q.filter(p=>p[0]<e0||p[1]<e0||p[0]>w-e0||p[1]>h-e0).length;
-    let sc=0.336*support(c.q)+0.017*agree(c.q)+0.215*contrast(c.q)+0.086*paperEdge(c.q)+0.05*paperFill(c.q)+0.297*Math.sqrt(area(c.q)/n)-0.007*(nb>=2?nb:0);
+    const C=contrast(c.q),PE=paperEdge(c.q),PF=paperFill(c.q);
+    let sc=0.4832*support(c.q)+0.1067*C+0.0348*PE+0.2304*Math.sqrt(area(c.q)/n)+0.0503*bsup(c.q)+0.0947*rectq(c.q)+0.0139*PF-0.3277*Math.max(0,0.6-C)-0.1700*Math.max(0,0.6-PE)-0.0100*Math.max(0,0.5-PF);
     if(pr){const dq=Math.max(...c.q.map((p,i)=>Math.hypot(p[0]/w-pr[i][0],p[1]/h-pr[i][1])));sc+=0.08*Math.max(0,1-dq/0.15)}
     c._sc=sc;if(sc>bsc){bsc=sc;best2=c}}
   // ほぼ同点なら、余計なもの(机・別の紙)を含みにくい小さい方を選ぶ
