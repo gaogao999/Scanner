@@ -348,8 +348,8 @@ function detectQuad(src){
   const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
   const area=q=>{let a=0;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4];a+=p[0]*r[1]-r[0]*p[1]}return a/2};
   const lab=new Int32Array(n),st=new Int32Array(n);
-  function cand(m){
-    m=morph(morph(m,true),false);lab.fill(0);
+  function cand(m,k=1,strict=false){
+    for(let i=0;i<k;i++)m=morph(m,true);for(let i=0;i<k;i++)m=morph(m,false);lab.fill(0);
     let bestL=0,bestA=0,L=0;const sz=[0],tc=[0];
     for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;L++;let sp=0,a=0,tb=0;st[sp++]=i;lab[i]=L;
       while(sp){const p=st[--sp];a++;const py=(p/w)|0,px=p-py*w;if(px===0)tb|=1;if(px===w-1)tb|=2;if(py===0)tb|=4;if(py===h-1)tb|=8;
@@ -357,7 +357,7 @@ function detectQuad(src){
         if(py>0&&m[p-w]&&!lab[p-w]){lab[p-w]=L;st[sp++]=p-w}if(py<h-1&&m[p+w]&&!lab[p+w]){lab[p+w]=L;st[sp++]=p+w}}
       sz.push(a);tc.push(tb);
       // 画像の端に2辺以上かかる領域は背景とみなす
-      const sides=(tb&1)+(tb>>1&1)+(tb>>2&1)+(tb>>3&1);if(sides>=2&&a<n*0.9)continue;
+      const sides=(tb&1)+(tb>>1&1)+(tb>>2&1)+(tb>>3&1);if(strict?sides>0:sides>=2&&a<n*0.9)continue;
       if(a>bestA){bestA=a;bestL=L}}
     if(bestA<n*0.08||bestA>n*0.97)return null;
     const pts=[];for(let y=0;y<h;y++){let l=-1,r=-1;for(let xx=0;xx<w;xx++)if(lab[y*w+xx]===bestL){if(l<0)l=xx;r=xx}if(l>=0){pts.push([l,y]);if(r!==l)pts.push([r+1,y])}}
@@ -370,11 +370,49 @@ function detectQuad(src){
     for(let it=0;it<3;it++)for(let k=0;k<4;k++){let bA=area(q),bp=q[k];for(const p of hull){const t2=q.slice();t2[k]=p;const a=area(t2);if(a>bA){bA=a;bp=p}}q[k]=bp}
     const A=area(q);if(A<n*0.08)return null;const fill=bestA/A;if(fill<0.8)return null;
     for(let i=0;i<4;i++)if(cr(q[i],q[(i+1)%4],q[(i+2)%4])<=0)return null;
+    // 4辺それぞれに直線を当てはめ直す(手・指・三脚など辺から飛び出した部分は外れ値として除く)
+    {const bp=pts.slice();for(let xx=0;xx<w;xx++){let t2=-1,b2=-1;for(let y=0;y<h;y++)if(lab[y*w+xx]===bestL){if(t2<0)t2=y;b2=y}if(t2>=0){bp.push([xx,t2]);bp.push([xx,b2+1])}}
+      const segD=(p,a,b)=>{const vx=b[0]-a[0],vy=b[1]-a[1],l2=vx*vx+vy*vy||1;let t3=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/l2;t3=Math.max(0,Math.min(1,t3));return Math.hypot(p[0]-a[0]-t3*vx,p[1]-a[1]-t3*vy)};
+      const lines=[];let ok=true;
+      for(let k=0;k<4&&ok;k++){const a=q[k],b=q[(k+1)%4],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        let S=bp.filter(p=>{let bk=0,bd=1e9;for(let j=0;j<4;j++){const dd=segD(p,q[j],q[(j+1)%4]);if(dd<bd){bd=dd;bk=j}}return bk===k&&bd<Math.max(6,len*0.15)});
+        let L=null;for(let it=0;it<4;it++){if(S.length<6){ok=false;break}
+          let mx=0,my=0;for(const p of S){mx+=p[0];my+=p[1]}mx/=S.length;my/=S.length;let sxx=0,syy=0,sxy=0;for(const p of S){const dx=p[0]-mx,dy=p[1]-my;sxx+=dx*dx;syy+=dy*dy;sxy+=dx*dy}
+          const th=0.5*Math.atan2(2*sxy,sxx-syy),nx=-Math.sin(th),ny=Math.cos(th);L={nx,ny,c:nx*mx+ny*my};
+          const rs=S.map(p=>Math.abs(nx*p[0]+ny*p[1]-L.c)).sort((u,v)=>u-v),lim=Math.max(1.5,rs[Math.floor(rs.length*0.6)]*2);S=S.filter(p=>Math.abs(nx*p[0]+ny*p[1]-L.c)<=lim)}
+        lines.push(L)}
+      if(ok){const nq=[];for(let k=0;k<4;k++){const A1=lines[(k+3)%4],B1=lines[k],det=A1.nx*B1.ny-A1.ny*B1.nx;if(Math.abs(det)<0.2){ok=false;break}
+          nq.push([(A1.c*B1.ny-A1.ny*B1.c)/det,(A1.nx*B1.c-A1.c*B1.nx)/det])}
+        if(ok&&nq.every(p=>p[0]>-w*0.05&&p[0]<w*1.05&&p[1]>-h*0.05&&p[1]<h*1.05)&&nq.every((p,i)=>cr(p,nq[(i+1)%4],nq[(i+2)%4])>0)){const ra=area(nq)/area(q);if(ra>0.6&&ra<1.25)q=nq}}}
     return{q,score:fill*fill*Math.sqrt(A/n)};
   }
   // 明るい書類(紙)と暗い書類(箱・表紙)の両方を試し、より四角形らしい方を採用
   const m1=new Uint8Array(n),m2=new Uint8Array(n);for(let i=0;i<n;i++){m1[i]=b[i]>t?1:0;m2[i]=1-m1[i]}
-  const c1=cand(m1),c2=cand(m2),best2=!c1?c2:!c2?c1:(c1.score>=c2.score?c1:c2);
+  // 机など背景の色を画像の外周から推定し、その色から離れた所を書類とみなす(写真の多い雑誌・見開きの本向け)
+  const Lc=new Float32Array(n),Ac=new Float32Array(n),Bc=new Float32Array(n);
+  for(let i=0;i<n;i++){const r=d[i*4],gg=d[i*4+1],bb=d[i*4+2];Lc[i]=(r+gg+bb)/3;Ac[i]=r-gg;Bc[i]=(r+gg)/2-bb}
+  const band=Math.max(2,Math.round(Math.min(w,h)*0.04)),bs=[];
+  for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++)if(y<band||y>=h-band||xx<band||xx>=w-band)bs.push(y*w+xx);
+  // 外周の色を k-means で数色にまとめ(木目・椅子・床など)、どの背景色からも離れた所を書類とみなす
+  const LW=0.25,K=4,cen=[],idx=bs.filter((_,j)=>j%3===0);for(let k=0;k<K;k++){const i=idx[Math.floor((k+0.5)/K*idx.length)];cen.push([Lc[i]*LW,Ac[i],Bc[i]])}
+  const dc=(i,c)=>Math.hypot(Lc[i]*LW-c[0],Ac[i]-c[1],Bc[i]-c[2]);let asg=new Int32Array(idx.length);
+  for(let it=0;it<8;it++){const sm=cen.map(()=>[0,0,0,0]);idx.forEach((i,j)=>{let bk=0,bv=1e9;for(let k=0;k<K;k++){const v=dc(i,cen[k]);if(v<bv){bv=v;bk=k}}asg[j]=bk;const q=sm[bk];q[0]+=Lc[i]*LW;q[1]+=Ac[i];q[2]+=Bc[i];q[3]++});
+    sm.forEach((q,k)=>{if(q[3])cen[k]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]]})}
+  // 多い色から順に、外周の60%を占めるまでを背景色とする(少しだけ写った椅子や手は背景扱いしない)
+  const cs=[];for(let k=0;k<K;k++){const ds=[];idx.forEach((i,j)=>{if(asg[j]===k)ds.push(dc(i,cen[k]))});if(ds.length){ds.sort((p,q)=>p-q);cs.push({c:cen[k],n:ds.length,t:Math.min(30,Math.max(18,ds[Math.floor(ds.length*0.9)]*1.5))})}}
+  cs.sort((p,q)=>q.n-p.n);const cl2=[];let cov=0;for(const c of cs){if(cov>=idx.length*0.6)break;cl2.push(c);cov+=c.n}
+  const dist=new Float32Array(n);for(let i=0;i<n;i++){let m=1e9;for(const c of cl2){const v=dc(i,c.c)-c.t;if(v<m)m=v}dist[i]=m}
+  const db=new Float32Array(n);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){let s=0,k=0;for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const x2=xx+dx;if(x2<0||x2>=w)continue;s+=dist[yy*w+x2];k++}}db[y*w+xx]=s/k}
+  const thr=0;
+  const m3=new Uint8Array(n);for(let i=0;i<n;i++)m3[i]=db[i]>thr?1:0;
+  // 手や三脚などがつながっていることがあるので、画像の端から離れるまで少しずつ削ってから探し、削った分だけ外へ戻す
+  let c3=null;{let e=m3;for(let k=1;k<=8&&!c3;k++){e=morph(e,true);const c=k>=2?cand(e,0,true):null;
+    if(c){const cx=c.q.reduce((s,p)=>s+p[0],0)/4,cy=c.q.reduce((s,p)=>s+p[1],0)/4;
+      c.q=c.q.map(([px,py])=>{const dx=px-cx,dy=py-cy,l=Math.hypot(dx,dy)||1;return[px+dx/l*k*1.41,py+dy/l*k*1.41]});c3=c}}}
+  const c1=cand(m1),c2=cand(m2);
+  // 色の差で見つけた方が明るさで見つけた方を大きく含むなら、それを優先(雑誌の白い部分だけを拾うのを防ぐ)
+  let best2=null;for(const c of [c1,c2,c3])if(c&&(!best2||c.score>best2.score))best2=c;
+  if(c3&&best2!==c3&&area(c3.q)>area(best2.q)*1.3&&c3.score>best2.score*0.6)best2=c3;
   if(!best2)return null;
   return best2.q.map(([px,py])=>[Math.min(1,Math.max(0,px/w)),Math.min(1,Math.max(0,py/h))]);
 }
@@ -410,9 +448,9 @@ async function openCam(){
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   keepAwake(true);camRes=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=tr.getSettings();if(st.width)camRes=Math.max(st.width,st.height)+'×'+Math.min(st.width,st.height)}catch(e){}
-  stableN=0;armed=true;lastQ=dispQ=null;camUI();clearInterval(camLoop);camLoop=setInterval(tick,180);return true;
+  stableN=0;armed=true;lastQ=dispQ=null;camUI();clearTimeout(camLoop);const loop=()=>{if(!stream)return;const t0=performance.now();try{tick()}catch(e){}camLoop=setTimeout(loop,Math.max(120,(performance.now()-t0)*1.5))};camLoop=setTimeout(loop,180);return true;
 }
-function closeCam(){keepAwake(false);clearInterval(camLoop);stream&&stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;$('cam').classList.remove('on');draw();if(pages.length)showLast(pages[pages.length-1])}
+function closeCam(){keepAwake(false);clearTimeout(camLoop);stream&&stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;$('cam').classList.remove('on');draw();if(pages.length)showLast(pages[pages.length-1])}
 function sig(v){const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,24,24);const d=x.getImageData(0,0,24,24).data,o=new Uint8Array(576);for(let i=0;i<576;i++)o[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3;return o}
 const qd=(a,b)=>a&&b?Math.max(...a.map((p,i)=>Math.hypot(p[0]-b[i][0],p[1]-b[i][1]))):1;
 function tick(){
