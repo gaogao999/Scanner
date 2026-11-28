@@ -432,7 +432,7 @@ function addBlob(blob,q0){queue=queue.then(()=>addOne(blob,q0)).catch(e=>warn('�
 async function prep(blob,q0){
   const bm=await bitmap(blob),sc=Math.min(1,4000/Math.max(bm.width,bm.height));
   const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close();
-  let q=q0||(locked()?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
+  let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?S.refQ.map(a=>a.slice()):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
   return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice())};
 }
 async function addOne(blob,q0){
@@ -446,6 +446,10 @@ $('camIn').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let
 $('fileIn').onchange=e=>{for(const f of e.target.files)addBlob(f);e.target.value=''};
 
 /* ---------- ライブカメラ(自動認識・自動撮影) ---------- */
+function resInfo(){const v=$('camV');let t=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=stream.getVideoTracks()[0].getSettings();if(st.width&&(st.width>st.height)!==(v.videoWidth>v.videoHeight))t+=` (${st.width}×${st.height})`}catch(e){}return t}
+// 固定した枠は、そのときの画像の縦横の向きでのみ有効(本体の向きが変わると枠の意味が変わる)
+const orient=(w,h)=>w>h?'L':'P';
+function lockMismatch(){const v=$('camV');return locked()&&S.refDim&&v.videoWidth&&orient(v.videoWidth,v.videoHeight)!==orient(S.refDim[0],S.refDim[1])}
 let prevSig=null,camRes='',liveOK=true,camLoop=0,stableN=0,lastQ=null,dispQ=null,armed=true,capQ=null,capSig=null,nullN=0,shooting=false,torch=false;
 const FN={doc:'文書',bw:'白黒2値',gray:'グレー',enhance:'カラー',none:'元の色'},FL=['doc','bw','gray','enhance','none'];
 const locked=()=>!!(S.lock&&S.refQ);
@@ -471,7 +475,7 @@ async function openCam(){
   const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
-  keepAwake(true);camRes=v.videoWidth?v.videoWidth+'×'+v.videoHeight:'';try{const st=tr.getSettings();if(st.width)camRes=Math.max(st.width,st.height)+'×'+Math.min(st.width,st.height)}catch(e){}
+  keepAwake(true);camRes=resInfo();
   stableN=0;armed=true;lastQ=dispQ=null;camUI();clearTimeout(camLoop);const loop=()=>{if(!stream)return;const t0=performance.now();try{tick()}catch(e){}camLoop=setTimeout(loop,Math.max(120,(performance.now()-t0)*1.5))};camLoop=setTimeout(loop,180);return true;
 }
 function closeCam(){keepAwake(false);clearTimeout(camLoop);stream&&stream.getTracks().forEach(t=>t.stop());stream=null;torch=false;$('cam').classList.remove('on');draw();if(pages.length)showLast(pages[pages.length-1])}
@@ -481,6 +485,8 @@ function tick(){
   const v=$('camV');if(!v.videoWidth||shooting)return;
   // 画面の動き(前のフレームとの差)
   const sg=sig(v);let motion=99;if(prevSig){let df=0;for(let i=0;i<576;i++)df+=Math.abs(sg[i]-prevSig[i]);motion=df/576}prevSig=sg;
+  {const ri=resInfo();if(ri!==camRes){camRes=ri;camUI()}}
+  if(lockMismatch()){lastQ=dispQ=null;stableN=0;$('camMsg').textContent='枠を固定したときと本体の向きが違います。向きを戻すか、枠を合わせ直してください';$('cRing').classList.remove('on');drawOv();return}
   if(locked()){
     // 位置固定: 書類の検出は使わず、前回合わせた範囲で撮る。ページをめくって(画面が大きく変化して)、止まったら撮影
     const q=S.refQ;lastQ=dispQ=q;nullN=0;stableN=lkDrag?0:motion<4?stableN+1:0;
@@ -512,7 +518,7 @@ function paint(){if(!stream){paintOn=false;return}paintOn=true;const v=$('camV')
 let ovMap=null,lkDrag=null;
 const ovPt=e=>{const r=$('camO').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 const inQuad=(p,P)=>{let s0=0;for(let i=0;i<4;i++){const a=P[i],b=P[(i+1)%4],c=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);if(!c)continue;if(!s0)s0=Math.sign(c);else if(Math.sign(c)!==s0)return false}return true};
-$('camO').addEventListener('pointerdown',e=>{if(!locked()||!ovMap)return;const m=ovMap,p=ovPt(e),P=S.refQ.map(([u,v])=>[m.ox+u*m.dw,m.oy+v*m.dh]);
+$('camO').addEventListener('pointerdown',e=>{if(!locked()||!ovMap||lockMismatch())return;const m=ovMap,p=ovPt(e),P=S.refQ.map(([u,v])=>[m.ox+u*m.dw,m.oy+v*m.dh]);
   // 角の近く(ボタンに隠れていても枠の外側を触れば近い角をつかめる)
   let k=-1,bd=1e9;P.forEach((q,i)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;k=i}});
   const inside=inQuad(p,P);if(inside?bd>48:bd>120)k=-1;if(k<0&&!inside)return;lkDrag={k,p,q0:S.refQ.map(a=>a.slice())};$('camO').setPointerCapture(e.pointerId);e.preventDefault();$('camMsg').textContent=k<0?'枠を移動しています':'角を合わせています'});
@@ -546,7 +552,7 @@ $('cLock').onclick=()=>{
   if(locked()){S.lock=false;saveSet();camUI();$('camMsg').textContent='位置固定を解除しました。書類を自動で検出します';return}
   const lp=pages[pages.length-1],q=dispQ||(lp&&JSON.stringify(lp.q)!==JSON.stringify(FULL)?lp.q:null);
   if(!q){$('camMsg').textContent='先に1枚撮影して「調整」で範囲を合わせてから固定してください';return}
-  S.refQ=q.map(a=>a.slice());S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
+  S.refQ=q.map(a=>a.slice());{const v=$('camV');S.refDim=[v.videoWidth,v.videoHeight]}S.lock=true;armed=true;stableN=0;saveSet();camUI();$('camMsg').textContent='この範囲で固定しました'};
 $('cAuto').onclick=()=>{S.autoShot=!S.autoShot;saveSet();camUI()};
 $('cFil').onclick=()=>{S.filter=FL[(FL.indexOf(S.filter)+1)%FL.length];$('sFilter').value=S.filter;saveSet();camUI()};
 $('cFlash').onclick=async()=>{const tr=stream&&stream.getVideoTracks()[0];if(!tr)return;torch=!torch;try{await tr.applyConstraints({advanced:[{torch}]})}catch(e){torch=false}$('cFlash').setAttribute('aria-pressed',torch)};
@@ -654,7 +660,7 @@ addEventListener('resize',edDraw);
 $('eAdj').onclick=async()=>{if(!edImg)edImg=await bitmap(cur().img);edQ=cur().q.map(a=>a.slice());setMode('adjust')};
 $('eReset').onclick=()=>{edQ=FULL.map(a=>a.slice());edDraw()};
 $('eAuto').onclick=()=>{const q=detectQuad(edImg);if(q){edQ=q;$('edHint').textContent='書類を検出しました。ずれていれば四隅を調整してください'}else $('edHint').textContent='書類の輪郭を見つけられませんでした。四隅を手で合わせてください';edDraw()};
-$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){S.refQ=edQ.map(a=>a.slice());S.lock=true;saveSet()}setMode('review');await refresh();savePage();
+$('eAdjOk').onclick=async()=>{drag=-1;cur().q=edQ.map(a=>a.slice());if(JSON.stringify(edQ)!==JSON.stringify(FULL)){S.refQ=edQ.map(a=>a.slice());S.refDim=edImg?[edImg.width,edImg.height]:null;S.lock=true;saveSet()}setMode('review');await refresh();savePage();
   if(S.lock)$('edHint').textContent='この範囲を次の撮影にも使います(カメラの「位置固定」で解除できます)'};
 $('eFil').onclick=()=>setMode(mode==='filter'?'review':'filter');
 $('eChips').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;cur().filter=b.dataset.f;setMode('filter');await refresh();savePage()};
