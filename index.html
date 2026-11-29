@@ -314,11 +314,6 @@ function warp(src,sw,sh,quad,W,H){
     o[di+3]=255}}
   return out;
 }
-// 軽いシャープ化(アンシャープマスク)。カメラ映像や縮小で甘くなった文字の輪郭を戻す
-function sharpen(img,amt){const d=img.data,W=img.width,H=img.height,src=new Uint8ClampedArray(d);
-  for(let y=1;y<H-1;y++){const r=y*W;for(let x=1;x<W-1;x++){const i=(r+x)*4;for(let k=0;k<3;k++){const c=src[i+k],
-    bl=(src[i-4+k]+src[i+4+k]+src[i-W*4+k]+src[i+W*4+k])*0.15+(src[i-W*4-4+k]+src[i-W*4+4+k]+src[i+W*4-4+k]+src[i+W*4+4+k])*0.1;
-    const m=c*0.0+bl;d[i+k]=c+amt*(c-m)}}}return img}
 function levels(lum,n){const hist=new Uint32Array(256);for(let i=0;i<n;i++)hist[lum[i]]++;let lo=0,hi=255,acc=0;for(;lo<255;lo++){acc+=hist[lo];if(acc>n*0.01)break}acc=0;for(;hi>0;hi--){acc+=hist[hi];if(acc>n*0.02)break}return hi-lo<30?[0,255]:[lo,hi]}
 // 文字の濃さ(局所的な最も暗い値)を推定: ブロックごとの最小値 → 最小値フィルタ → ぼかし
 function inkLevel(nm,W,H){
@@ -338,7 +333,7 @@ function background(lum,W,H){
   return(x,y)=>{const fx=Math.min(w-1.001,Math.max(0,x/f-0.5)),fy=Math.min(h-1.001,Math.max(0,y/f-0.5)),x0=fx|0,y0=fy|0,ax=fx-x0,ay=fy-y0,i=y0*w+x0;
     return Math.max(24,(b[i]*(1-ax)+b[i+1]*ax)*(1-ay)+(b[i+w]*(1-ax)+b[i+w+1]*ax)*ay)};
 }
-function filter(img,mode){
+function filter(img,mode,sh=0){
   if(mode==='none')return img;
   const d=img.data,W=img.width,H=img.height,n=W*H,lum=new Uint8Array(n);
   for(let i=0;i<n;i++)lum[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
@@ -354,6 +349,9 @@ function filter(img,mode){
   if(mean>=125){const ink=inkLevel(nm,W,H);km=new Float32Array(n);
     for(let y=0;y<H;y++){const iy=y*W;let kk=1;for(let x=0;x<W;x++){if(!(x&7)){const d=ink(x,y),de=d<=180?d:d>=222?0:180*(222-d)/42;kk=de>0?Math.max(1,(255-FLOOR)/(255-de-FLOOR)):1}
       const i=iy+x;km[i]=kk;if(kk>1){const dv=255-nm[i];nm[i]=dv<=FLOOR?255-dv*0.5:cl(255-FLOOR*0.5-(dv-FLOOR)*kk)}}}}
+  // 軽いシャープ化: 明るさ1チャンネルだけ・上下左右4画素で計算(速い)。カラーは差分だけ各色に足す
+  let sd=null;if(sh>0){const src=nm.slice();sd=new Int16Array(n);
+    for(let y=1;y<H-1;y++){const r=y*W;for(let x=1;x<W-1;x++){const i=r+x,c=src[i],dv=sh*(c-((src[i-1]+src[i+1]+src[i-W]+src[i+W])>>2));if(dv){sd[i]=dv;nm[i]=cl(c+dv)}}}}
   const stretch=(v,i)=>{if(!km||km[i]<=1)return v;const dv=255-v;return dv<=FLOOR?255-dv*0.5:cl(255-FLOOR*0.5-(dv-FLOOR)*km[i])};
   if(mode==='bw'){
     for(let i=0;i<n;i++){const v=nm[i]<170?0:255,j=i*4;d[j]=d[j+1]=d[j+2]=v}
@@ -364,7 +362,7 @@ function filter(img,mode){
   // 文書/グレー/カラー: 紙を真っ白に、文字は滑らかなまま濃く
   const curve=new Uint8Array(256);for(let v=0;v<256;v++){const t=cl((v-40)/(225-40)*255)/255;curve[v]=Math.round(255*Math.pow(t,1.3))}
   for(let i=0;i<n;i++){const j=i*4;
-    if(mode==='enhance'){for(let c=0;c<3;c++)d[j+c]=curve[stretch(cl(d[j+c]*gain[i]),i)|0]}
+    if(mode==='enhance'){const a=sd?sd[i]:0;for(let c=0;c<3;c++)d[j+c]=curve[cl(stretch(cl(d[j+c]*gain[i]),i)+a)|0]}
     else{const v=mode==='doc'?curve[nm[i]]:cl((nm[i]-20)*1.1);d[j]=d[j+1]=d[j+2]=v}}
   return img;
 }
@@ -376,8 +374,7 @@ async function render(p,edge){
   const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
   let img=x.getImageData(0,0,w,h);freeCv(c);
   if(!full)img=warp(img,w,h,p.q,Math.max(1,Math.round(qw*s)),Math.max(1,Math.round(qh*s)));
-  if(p.filter!=='none')img=sharpen(img,edge>=1000?0.55:0.3);
-  img=filter(img,p.filter);
+  img=filter(img,p.filter,edge>=1000?0.6:0);
   const t=document.createElement('canvas');t.width=img.width;t.height=img.height;t.getContext('2d').putImageData(img,0,0);
   const r=((p.rot%360)+360)%360;if(!r)return t;
   const W=img.width,H=img.height,o=document.createElement('canvas');o.width=r%180?H:W;o.height=r%180?W:H;const ox=o.getContext('2d');
@@ -670,10 +667,6 @@ async function openCam(){
   unlockAudio();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
   catch(e){stream=null;liveOK=false;$('shutSub').textContent='この画面ではライブカメラを使えません。もう一度押すと端末のカメラが開きます';return false}
-  // 4:3 で高解像度が出ない端末(iPhone など)は 16:9 の 4K も試し、画素数の多い方を使う
-  try{const px=st=>{const t=st&&st.getVideoTracks()[0],g=t&&t.getSettings?t.getSettings():{};return(g.width||0)*(g.height||0)},p1=px(stream);
-    if(p1&&p1<3000*2250){const alt=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false}).catch(()=>null);
-      if(alt&&px(alt)>p1*1.15){stream.getTracks().forEach(t=>t.stop());stream=alt}else alt&&alt.getTracks().forEach(t=>t.stop())}}catch(e){}
   const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);trueDim=null;setTimeout(probeDim,300);setTimeout(probeDim,1500);
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
