@@ -129,7 +129,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </head>
 <body>
 <header>
-  <h1>連続スキャナー <small class="ver" id="appVer">v1.6.0 (2026-11-29)</small></h1>
+  <h1>連続スキャナー <small class="ver" id="appVer">v1.6.1 (2026-11-29)</small></h1>
   <span class="count" id="count">0 ページ</span>
   <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
@@ -206,7 +206,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
-  <span class="cver">v1.6.0 (2026-11-29)</span>
+  <span class="cver">v1.6.1 (2026-11-29)</span>
   <video id="camV" playsinline muted autoplay></video>
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
@@ -263,7 +263,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const APPV='v1.6.0 (2026-11-29)';
+const APPV='v1.6.1 (2026-11-29)';
 const DEF={gpu:true,camHi:false,mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
@@ -918,7 +918,7 @@ $('shutterCam').addEventListener('click',e=>{if(!liveOK||!(navigator.mediaDevice
 $('camIn2').onchange=$('camIn').onchange;
 
 /* ---------- トレイ ---------- */
-const urls=new Map();
+const urls=new Map();let trayDirty=false;
 function thumbURL(p){let u=urls.get(p.id);if(!u||u.b!==p.thumb){if(u)URL.revokeObjectURL(u.u);u={u:URL.createObjectURL(p.thumb),b:p.thumb};urls.set(p.id,u)}return u.u}
 function draw(){
   const n=pages.length;$('count').textContent=n+' ページ'+(memMode?'(自動保存なし)':'');
@@ -926,7 +926,17 @@ function draw(){
   $('saveBtn').textContent=n?`PDFで保存(${n}ページ)`:'PDFで保存';$('shutLabel').textContent=n?'続きを撮影':'撮影を始める';
   const tr=$('tray');
   if(!n){tr.innerHTML='<div class="tray-empty">まだページがありません。<br>「撮影を始める」で書類を撮ると、ここに並びます。</div>';return}
-  tr.innerHTML=pages.map((p,i)=>`<button class="pg" data-i="${i}" aria-label="${i+1}ページ目を編集"><img alt="" loading="lazy" decoding="async" src="${thumbURL(p)}"><span>${i+1}</span></button>`).join('');
+  // カメラ・確認画面を開いている間は一覧を描き直さない(閉じたときにまとめて反映)
+  if(stream||editing!==null){trayDirty=true;return}
+  trayDirty=false;
+  // 変わったページだけ更新する(全ページの作り直しはページ数が多いと重い)
+  if(tr.querySelector('.tray-empty'))tr.textContent='';
+  const kids=tr.children;
+  for(let i=0;i<n;i++){const p=pages[i],u=thumbURL(p);let el=kids[i];
+    if(!el){el=document.createElement('button');el.className='pg';el.innerHTML='<img alt="" loading="lazy" decoding="async"><span></span>';tr.appendChild(el)}
+    if(el.dataset.i!==String(i)){el.dataset.i=i;el.setAttribute('aria-label',`${i+1}ページ目を編集`);el.lastChild.textContent=i+1}
+    const im=el.firstChild;if(im.getAttribute('src')!==u)im.src=u}
+  while(kids.length>n)tr.lastChild.remove();
 }
 $('tray').onclick=e=>{const b=e.target.closest('.pg');if(b)openEd(+b.dataset.i)};
 
