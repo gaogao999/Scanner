@@ -23,6 +23,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Inter Tight",system-ui,sans-serif;overflow-x:clip}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:calc(14px + env(safe-area-inset-top)) max(4vw,16px) 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 h1{font:700 22px/1.1 "Inter Tight","Noto Sans JP",sans-serif;margin:0;flex:1}
+.ver{font:500 12px "Inter Tight",sans-serif;color:var(--mute);margin-left:6px;white-space:nowrap}
+.cver{position:absolute;right:14px;top:max(26px,calc(env(safe-area-inset-top) + 10px));font:500 11px "Inter Tight",sans-serif;color:rgba(255,255,255,.7);text-shadow:0 1px 2px #000;z-index:3}
 .count{font:600 15px "Inter Tight",sans-serif;color:var(--mute);white-space:nowrap}
 button,.btn{font:500 16px "Noto Sans JP",sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -127,7 +129,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </head>
 <body>
 <header>
-  <h1>連続スキャナー</h1>
+  <h1>連続スキャナー <small class="ver" id="appVer">v1.3.0 (2026-11-29)</small></h1>
   <span class="count" id="count">0 ページ</span>
   <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
@@ -202,6 +204,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
+  <span class="cver">v1.3.0 (2026-11-29)</span>
   <video id="camV" playsinline muted autoplay></video>
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
