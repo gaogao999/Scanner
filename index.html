@@ -129,7 +129,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </head>
 <body>
 <header>
-  <h1>連続スキャナー <small class="ver" id="appVer">v1.6.1 (2026-11-29)</small></h1>
+  <h1>連続スキャナー <small class="ver" id="appVer">v1.7.0 (2026-11-29)</small></h1>
   <span class="count" id="count">0 ページ</span>
   <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
@@ -180,14 +180,10 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
       <label>1ファイルの最大ページ数(0 = 制限なし)
         <input type="number" id="sPages" min="0" step="1" inputmode="numeric"></label>
       <label>新しいページの補正
-        <select id="sFilter"><option value="doc">文書(きれい・軽い・おすすめ)</option><option value="bw">白黒2値(最も軽い)</option><option value="gray">グレー(写真あり)</option><option value="enhance">カラー</option><option value="none">そのまま</option></select></label>
-      <label>解像度(A4換算)
-        <select id="sQ"><option value="1750">軽量 約150dpi</option><option value="2340">標準 約200dpi</option><option value="3500">高精細 約300dpi</option></select></label>
+        <select id="sFilter"><option value="doc">文書(おすすめ)</option><option value="bw">白黒2値</option><option value="gray">グレー(写真あり)</option><option value="enhance">カラー</option><option value="none">そのまま</option></select></label>
       <label>次の番号
         <input type="number" id="sNo" min="1" step="1" inputmode="numeric"></label>
       <label class="chk"><input type="checkbox" id="sReview"> 撮影後に確認画面(調整・フィルター・回転・削除・撮り直し)を出す</label>
-      <label class="chk"><input type="checkbox" id="sGpu"> GPUで補正する(速い。オフにすると従来の処理)</label>
-      <label class="chk"><input type="checkbox" id="sCamHi"> 高解像度カメラ(4K。小さい文字がくっきり写るが、撮影後の処理が少し遅くなる)</label>
       <label class="chk"><input type="checkbox" id="sAuto"> 撮影時に書類を自動で検出して切り抜く</label>
       <label class="chk"><input type="checkbox" id="sSwap"> カメラ映像の縦横を入れ替える(映像が伸びたり、つぶれたりする場合)</label>
       <label class="chk"><input type="checkbox" id="sSound"> 撮影時にシャッター音を鳴らす(マナーモードでも鳴ります)</label>
@@ -206,7 +202,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
-  <span class="cver">v1.6.1 (2026-11-29)</span>
+  <span class="cver">v1.7.0 (2026-11-29)</span>
   <video id="camV" playsinline muted autoplay></video>
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
@@ -263,8 +259,10 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const APPV='v1.6.1 (2026-11-29)';
-const DEF={gpu:true,camHi:false,mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
+// 高画質固定: PDFは撮影した画素をそのまま使う(拡大はしない。A4で最大約300dpi)
+const HQ=3500;
+const APPV='v1.7.0 (2026-11-29)';
+const DEF={mb:20,pages:0,filter:'doc',title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -509,10 +507,10 @@ async function render(p,edge){const tR=performance.now();
   // 書類部分の長辺が edge になる倍率。切り抜き前に縮小しすぎないよう元画像は少し大きめに残す
   const[qw,qh]=full?[bw,bh]:quadSize(p.q,bw,bh),s=Math.min(1,edge/Math.max(qw,qh)),pre=full?s:Math.min(1,s*1.5);
   const w=Math.max(1,Math.round(bw*pre)),h=Math.max(1,Math.round(bh*pre)),c=document.createElement('canvas');c.width=w;c.height=h;
-  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
+  const useG=!!gpuInit()&&Math.max(w,h)<=GPU.max,x=c.getContext('2d',useG?{}:{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
   const OW=full?w:Math.max(1,Math.round(qw*s)),OH=full?h:Math.max(1,Math.round(qh*s)),shp=edge>=1000?0.6:0;let t=null;
   if(full&&p.filter==='none')t=c;
-  else if(S.gpu!==false){t=gpuRender(c,w,h,p.q,full,OW,OH,p.filter,shp);if(t)freeCv(c)}
+  else if(useG){t=gpuRender(c,w,h,p.q,full,OW,OH,p.filter,shp);if(t)freeCv(c)}
   const eng=t&&t!==c?'GPU':'CPU';
   if(!t){let img=x.getImageData(0,0,w,h);freeCv(c);
     if(!full)img=warp(img,w,h,p.q,OW,OH);
@@ -739,7 +737,7 @@ function detectQuad(src){
 
 /* ---------- 追加 ---------- */
 let queue=Promise.resolve(),keepSrc=null;
-function addBlob(blob,q0){queue=queue.then(()=>addOne(blob,q0)).catch(e=>warn('画像を読み込めませんでした: '+(e&&e.message||e)));return queue}
+function addBlob(blob,q0,r0){queue=queue.then(()=>addOne(blob,q0,r0)).catch(e=>warn('画像を読み込めませんでした: '+(e&&e.message||e)));return queue}
 async function prep(blob,q0){
   let c;
   if(blob instanceof HTMLCanvasElement&&Math.max(blob.width,blob.height)<=4100)c=blob; // カメラの撮影画像はそのまま使う(読み直し・縮小しない)
@@ -748,10 +746,10 @@ async function prep(blob,q0){
   let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?lockQ(c):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
   return{imgP:toBlob(c,0.95),q:q||FULL.map(a=>a.slice()),c};
 }
-async function addOne(blob,q0){
+async function addOne(blob,q0,r0=0){
   const{imgP,q,c}=await prep(blob,q0);
   // 元画像のJPEG化(重い)とサムネイル作成を同時に進める
-  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img:null,rot:0,filter:S.filter,q};
+  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img:null,rot:r0,filter:S.filter,q};
   p._src=c;p._srcFor=null;let img;try{[img,p.thumb]=await Promise.all([imgP,renderBlob(p,420,0.8)])}catch(e){if(c!==blob)freeCv(c);throw e}
   p.img=img;p._srcFor=img;
   // 撮影した画像は最初のプレビューでも使い回す(JPEGの読み直しを省く)。前のページの分は解放
@@ -810,12 +808,24 @@ function shutterSound(){try{if(!S.sound||!actx)return;if(actx.state==='suspended
   // 「カシャ」: 高めの短いノイズ2回
   [[0,3200,0.9],[0.075,2200,0.7]].forEach(([dt,f,g])=>{const src=actx.createBufferSource(),bp=actx.createBiquadFilter(),gn=actx.createGain();
     src.buffer=buf;bp.type='bandpass';bp.frequency.value=f;bp.Q.value=0.8;gn.gain.value=g;src.connect(bp);bp.connect(gn);gn.connect(actx.destination);src.start(t+dt)})}catch(e){}}
+// 本体の傾きから撮影時の向きを決める(横向きで撮っても文字が正しい向きになるように)
+let ori=null,oriOn=false,lastRot=0;
+function oriStart(){if(oriOn)return;oriOn=true;const on=()=>addEventListener('deviceorientation',e=>{if(e.gamma!=null)ori={g:e.gamma,b:e.beta}});
+  try{const D=window.DeviceOrientationEvent;on();if(D&&typeof D.requestPermission==='function')D.requestPermission().catch(()=>{})}catch(e){}}
+function shotRot(){
+  // 画面ごと横向きに回っているときは映像がすでに正しい向きなので回転しない
+  if(!ori||innerWidth>innerHeight)return 0;const g=ori.g,ag=Math.abs(g),b=Math.abs(ori.b);
+  if(ag>=12&&ag>b*0.8)lastRot=g>0?90:270; // 横向きに持っている(右側が下=時計回りに90°)
+  else if(b>=12)lastRot=0;                 // 縦向きに持っている
+  return lastRot}                          // ほぼ水平で判断できないときは直前の向き
 async function openCam(){
-  unlockAudio();
-  try{stream=await navigator.mediaDevices.getUserMedia({video:S.camHi?{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072},aspectRatio:{ideal:4/3}},audio:false})}
+  unlockAudio();oriStart();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false})}
   catch(e){stream=null;liveOK=false;$('shutSub').textContent='この画面ではライブカメラを使えません。もう一度押すと端末のカメラが開きます';return false}
   const v=$('camV');v.srcObject=stream;$('cam').classList.add('on');try{await v.play()}catch(e){}if(!paintOn)requestAnimationFrame(paint);trueDim=null;setTimeout(probeDim,300);setTimeout(probeDim,1500);
   const tr=stream.getVideoTracks()[0];let caps={};try{caps=tr.getCapabilities()}catch(e){}
+  // その端末で出せる最大の解像度に上げる(カメラは開き直さない)
+  try{const st=tr.getSettings(),mw=caps.width&&caps.width.max,mh=caps.height&&caps.height.max;if(mw&&mh&&mw*mh>(st.width||0)*(st.height||0)*1.1)await tr.applyConstraints({width:{ideal:mw},height:{ideal:mh}})}catch(e){}
   $('cFlash').hidden=!caps.torch;try{if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   keepAwake(true);camRes=resInfo();
   stableN=0;armed=true;lastQ=dispQ=null;camUI();clearTimeout(camLoop);const loop=()=>{if(!stream)return;const t0=performance.now();try{tick()}catch(e){}camLoop=setTimeout(loop,Math.max(120,(performance.now()-t0)*1.5))};camLoop=setTimeout(loop,180);return true;
@@ -899,7 +909,7 @@ async function shoot(q){
   let blob=null,q0=capQ;
   try{if(window.ImageCapture&&stream){const ph=await new ImageCapture(stream.getVideoTracks()[0]).takePhoto();const bm=await createImageBitmap(ph);
     if(bm.width>c.width){blob=ph;if(Math.abs(bm.width/bm.height-c.width/c.height)>0.02)q0=null}bm.close&&bm.close()}}catch(e){}
-  if(!blob)blob=c;shooting=false;await addBlob(blob,q0);camUI();
+  if(!blob)blob=c;shooting=false;await addBlob(blob,q0,shotRot());camUI();
   if(!wasLocked)autoLockFeed(capQ);
 }
 $('cShot').onclick=()=>{unlockAudio();shoot(locked()?S.refQ:lastQ)};
@@ -955,7 +965,7 @@ async function preview(p){let b;try{b=await renderBlob(p,1400,0.88)}catch(e){awa
   const u=URL.createObjectURL(b);cachePut(p,u);if(p===keepSrc&&p._src){if(p._src.width)freeCv(p._src);delete p._src;delete p._srcFor;keepSrc=null}return u}
 let hiK=null,hiU=null,hiBusy=false;
 async function hiRes(){const p=cur();if(!p||hiBusy)return;const k=p.id+'|'+pkey(p);if(hiK===k)return;hiBusy=true;
-  try{const b=await renderBlob(p,Math.max(2000,S.q),0.9);if(cur()===p&&zs>1.01&&p.id+'|'+pkey(p)===k){if(hiU)URL.revokeObjectURL(hiU);hiU=URL.createObjectURL(b);hiK=k;$('edPrev').src=hiU}}catch(e){}hiBusy=false}
+  try{const b=await renderBlob(p,Math.max(2000,HQ),0.9);if(cur()===p&&zs>1.01&&p.id+'|'+pkey(p)===k){if(hiU)URL.revokeObjectURL(hiU);hiU=URL.createObjectURL(b);hiK=k;$('edPrev').src=hiU}}catch(e){}hiBusy=false}
 let preGen=0;
 function prefetch(){const g=++preGen;setTimeout(async()=>{for(const d of [1,-1,2]){if(g!==preGen||editing===null)return;const p=pages[editing+d];if(p&&!cacheGet(p)){try{await preview(p)}catch(e){}await new Promise(r=>setTimeout(r,60))}}},350)}
 async function openEd(i,from){
@@ -1107,9 +1117,9 @@ async function exportAll(){
     built.push({blob,from,to});from=to+1};
   keepAwake(true);const t0=Date.now();
   try{for(let i=0;i<pages.length;i++){
-    const enc=()=>inQ(async()=>{const c=await render(pages[i],S.q);try{
+    const enc=()=>inQ(async()=>{const c=await render(pages[i],HQ);try{
       if(pages[i].filter==='bw'&&canBW)return await encodeBW(c);
-      const b=await toBlob(c,pages[i].filter==='doc'?0.82:0.86);if(!b)throw new Error('toBlob failed');return{bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}finally{freeCv(c)}});
+      const b=await toBlob(c,pages[i].filter==='doc'?0.86:0.9);if(!b)throw new Error('toBlob failed');return{bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}finally{freeCv(c)}});
     let pg;try{pg=await enc()}catch(e){await wait(400);pg=await enc()}
     if(pages[i].filter==='bw'&&canBW&&S.blank&&pg.ink<0.003){skipped++;continue}
     if(cur.length&&(size+pg.bytes.length+1500>lim||cur.length>=maxP))await flush(i);
@@ -1198,12 +1208,11 @@ $('clearBtn').onclick=async()=>{
 
 /* ---------- 設定 ---------- */
 const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]=num?+el.value||0:el.value;saveSet()}};
-bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','q',1);bind('sWarn','warn',1);
+bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sWarn','warn',1);
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
-$('sGpu').checked=S.gpu!==false;$('sGpu').onchange=e=>{S.gpu=e.target.checked;saveSet();showEng()};
-function showEng(){const on=S.gpu!==false&&!!gpuInit();$('appVer').textContent=APPV+(on?' · GPU':' · CPU')}
+function showEng(){const on=!!gpuInit();$('appVer').textContent=APPV+(on?' · GPU':' · CPU')}
 showEng();
-$('sCamHi').checked=S.camHi;$('sCamHi').onchange=e=>{S.camHi=e.target.checked;saveSet()};
+
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
 $('sSwap').checked=!!S.swapDim;$('sSwap').onchange=e=>{S.swapDim=e.target.checked;saveSet()};
 $('sRange').value=String(S.lockRange);$('sRange').onchange=e=>{S.lockRange=parseFloat(e.target.value)||0;saveSet();camUI()};
