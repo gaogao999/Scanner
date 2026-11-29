@@ -129,7 +129,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </head>
 <body>
 <header>
-  <h1>連続スキャナー <small class="ver" id="appVer">v1.5.0 (2026-11-29)</small></h1>
+  <h1>連続スキャナー <small class="ver" id="appVer">v1.6.0 (2026-11-29)</small></h1>
   <span class="count" id="count">0 ページ</span>
   <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
@@ -186,6 +186,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
       <label>次の番号
         <input type="number" id="sNo" min="1" step="1" inputmode="numeric"></label>
       <label class="chk"><input type="checkbox" id="sReview"> 撮影後に確認画面(調整・フィルター・回転・削除・撮り直し)を出す</label>
+      <label class="chk"><input type="checkbox" id="sGpu"> GPUで補正する(速い。オフにすると従来の処理)</label>
       <label class="chk"><input type="checkbox" id="sCamHi"> 高解像度カメラ(4K。小さい文字がくっきり写るが、撮影後の処理が少し遅くなる)</label>
       <label class="chk"><input type="checkbox" id="sAuto"> 撮影時に書類を自動で検出して切り抜く</label>
       <label class="chk"><input type="checkbox" id="sSwap"> カメラ映像の縦横を入れ替える(映像が伸びたり、つぶれたりする場合)</label>
@@ -205,7 +206,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
-  <span class="cver">v1.5.0 (2026-11-29)</span>
+  <span class="cver">v1.6.0 (2026-11-29)</span>
   <video id="camV" playsinline muted autoplay></video>
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
@@ -262,7 +263,8 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 {
 const $=s=>document.getElementById(s);
 const FULL=[[0,0],[1,0],[1,1],[0,1]];
-const DEF={camHi:false,mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
+const APPV='v1.6.0 (2026-11-29)';
+const DEF={gpu:true,camHi:false,mb:20,pages:0,filter:'doc',q:2340,title:'',blank:false,warn:0.85,auto:true,review:true,autoShot:true,lock:false,refQ:null,sound:true,autoLock:true,lockRange:0.12};
 let S={...DEF},pages=[],db=null,memMode=false,stream=null,downloads=null,built=[],editing=null,clearArm=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('cscan-set3')||'{}'))}catch(e){}
 let NO={};try{NO=JSON.parse(localStorage.getItem('cscan-no')||'{}')}catch(e){}
@@ -370,18 +372,155 @@ function filter(img,mode,sh=0){
     else{const v=mode==='doc'?curve[nm[i]]:cl((nm[i]-20)*1.1);d[j]=d[j+1]=d[j+2]=v}}
   return img;
 }
-async function render(p,edge){
+/* ---------- GPU(WebGL2)補正 ----------
+   CPUの warp()+filter() と同じ計算をGPUで行う。背景・文字濃さの推定は縮小した値だけCPUで計算する。
+   使えない端末・失敗時は null を返し、呼び出し側がCPU処理に切り替える */
+const GPU={gl:null,bad:false,cv:null,max:0,P:{}};
+function gpuInit(){
+  if(GPU.gl)return GPU.gl;if(GPU.bad)return null;
+  try{
+    const cv=document.createElement('canvas'),gl=cv.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:true});
+    if(!gl){GPU.bad=true;return null}
+    cv.addEventListener('webglcontextlost',e=>{e.preventDefault();GPU.bad=true;GPU.gl=null});
+    const H0=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+out vec4 o;uniform int uFlip,uOutH;
+ivec2 pix(){int y=int(gl_FragCoord.y);if(uFlip==1)y=uOutH-1-y;return ivec2(int(gl_FragCoord.x),y);}
+uniform sampler2D uA,uBg,uInk,uCurve,uB;
+uniform ivec2 uWH,uBgWH,uInkWH;uniform int uF,uF2,uHasInk,uMode;uniform float uSh;
+float lumAt(ivec2 p){vec3 c=round(texelFetch(uA,p,0).rgb*255.);return floor((c.r*77.+c.g*150.+c.b*29.)/256.);}
+float samp(sampler2D t,ivec2 wh,int f,int x,int y){
+  float fx=min(float(wh.x)-1.001,max(0.,float(x)/float(f)-.5)),fy=min(float(wh.y)-1.001,max(0.,float(y)/float(f)-.5));
+  int x0=int(fx),y0=int(fy),x1=min(x0+1,wh.x-1),y1=min(y0+1,wh.y-1);float ax=fx-float(x0),ay=fy-float(y0);
+  return (texelFetch(t,ivec2(x0,y0),0).r*(1.-ax)+texelFetch(t,ivec2(x1,y0),0).r*ax)*(1.-ay)+(texelFetch(t,ivec2(x0,y1),0).r*(1.-ax)+texelFetch(t,ivec2(x1,y1),0).r*ax)*ay;}
+float gainAt(ivec2 p){return 255./max(24.,samp(uBg,uBgWH,uF,p.x,p.y));}
+float nm0(ivec2 p){return floor(clamp(lumAt(p)*gainAt(p),0.,255.));}
+float kkAt(ivec2 p){if(uHasInk==0)return 1.;float d=samp(uInk,uInkWH,uF2,p.x-(p.x&7),p.y);
+  float de=d<=180.?d:(d>=222.?0.:180.*(222.-d)/42.);return de>0.?max(1.,243./(243.-de)):1.;}
+float str(float v,float kk){if(kk<=1.)return v;float dv=255.-v;return dv<=12.?255.-dv*.5:clamp(255.-6.-(dv-12.)*kk,0.,255.);}
+float nm1(ivec2 p){float n=nm0(p),kk=kkAt(p);return kk>1.?floor(str(n,kk)):n;}
+`;
+    const VS=`#version 300 es
+in vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
+    const FS={
+      // 透視変換(バイリニア)。warp() と同じ式
+      warp:`uniform float uM[8];uniform vec2 uSz;
+void main(){ivec2 q=pix();float xx=float(q.x)+.5,yy=float(q.y)+.5,z=uM[6]*xx+uM[7]*yy+1.;
+  float u=clamp((uM[0]*xx+uM[1]*yy+uM[2])/z-.5,0.,uSz.x-1.001),v=clamp((uM[3]*xx+uM[4]*yy+uM[5])/z-.5,0.,uSz.y-1.001);
+  int u0=int(u),v0=int(v);float au=u-float(u0),av=v-float(v0);
+  vec3 r=texelFetch(uA,ivec2(u0,v0),0).rgb*((1.-au)*(1.-av))+texelFetch(uA,ivec2(u0+1,v0),0).rgb*(au*(1.-av))+texelFetch(uA,ivec2(u0,v0+1),0).rgb*((1.-au)*av)+texelFetch(uA,ivec2(u0+1,v0+1),0).rgb*(au*av);
+  o=vec4(r,1.);}`,
+      // 背景推定用: ブロック平均(2画素おき)。値は整数部と小数部に分けて出力
+      bavg:`void main(){ivec2 q=ivec2(gl_FragCoord.xy);float s=0.,k=0.;int y1=min(uWH.y,q.y*uF+uF),x1=min(uWH.x,q.x*uF+uF);
+  for(int y=q.y*uF;y<y1;y+=2)for(int x=q.x*uF;x<x1;x+=2){s+=lumAt(ivec2(x,y));k+=1.;}
+  float v=s/max(k,1.);o=vec4(floor(v)/255.,fract(v),k>0.?1.:0.,1.);}`,
+      // 文字濃さ推定用: ブロック内の最小値
+      bmin:`void main(){ivec2 q=ivec2(gl_FragCoord.xy);float m=255.;int y1=min(uWH.y,q.y*uF2+uF2),x1=min(uWH.x,q.x*uF2+uF2);
+  for(int y=q.y*uF2;y<y1;y++)for(int x=q.x*uF2;x<x1;x++)m=min(m,nm0(ivec2(x,y)));o=vec4(m/255.,0.,0.,1.);}`,
+      // 仕上げ: 影消し・薄い文字の強調・シャープ化・各モードの出力
+      fin:`void main(){ivec2 p=pix();float c=nm1(p),sd=0.,n2=c;
+  if(uSh>0.&&p.x>=1&&p.y>=1&&p.x<=uWH.x-2&&p.y<=uWH.y-2){float av=floor((nm1(p+ivec2(-1,0))+nm1(p+ivec2(1,0))+nm1(p+ivec2(0,-1))+nm1(p+ivec2(0,1)))/4.);
+    float dv=uSh*(c-av);if(dv!=0.){sd=trunc(dv);n2=floor(clamp(c+dv,0.,255.));}}
+  if(uMode==0){o=vec4(vec3(texelFetch(uCurve,ivec2(int(n2),0),0).r/255.),1.);}
+  else if(uMode==1){o=vec4(vec3(clamp((n2-20.)*1.1,0.,255.)/255.),1.);}
+  else if(uMode==2){vec3 s=round(texelFetch(uA,p,0).rgb*255.);float g=gainAt(p),kk=kkAt(p);vec3 r;
+    for(int k=0;k<3;k++){float t=str(clamp(s[k]*g,0.,255.),kk);r[k]=texelFetch(uCurve,ivec2(int(floor(clamp(t+sd,0.,255.))),0),0).r;}o=vec4(r/255.,1.);}
+  else{o=vec4(vec3(n2<170.?0.:1.),1.);}}`,
+      // 白黒: 孤立した黒点を除去
+      desp:`void main(){ivec2 p=pix();float v=texelFetch(uB,p,0).r;
+  if(v<.5&&p.x>=1&&p.y>=1&&p.x<=uWH.x-2&&p.y<=uWH.y-2){float m=1.;for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)if(dx!=0||dy!=0)m=min(m,texelFetch(uB,p+ivec2(dx,dy),0).r);if(m>.5)v=1.;}
+  o=vec4(vec3(v),1.);}`};
+    const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s};
+    const vs=sh(gl.VERTEX_SHADER,VS);
+    for(const k in FS){const pr=gl.createProgram();gl.attachShader(pr,vs);gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,H0+FS[k]));gl.bindAttribLocation(pr,0,'p');gl.linkProgram(pr);
+      if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pr));const u={};
+      for(let i=0,n=gl.getProgramParameter(pr,gl.ACTIVE_UNIFORMS);i<n;i++){const nm=gl.getActiveUniform(pr,i).name.replace(/\[0\]$/,'');u[nm]=gl.getUniformLocation(pr,nm)}
+      GPU.P[k]={pr,u}}
+    const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.pixelStorei(gl.PACK_ALIGNMENT,1);
+    // 階調カーブ(CPUの curve と同じ表)
+    const cu=new Float32Array(256);for(let v=0;v<256;v++){const t=Math.min(255,Math.max(0,(v-40)/(225-40)*255))/255;cu[v]=Math.round(255*Math.pow(t,1.3))}
+    GPU.curve=gpuTex(gl,256,1,gl.R32F,gl.RED,gl.FLOAT,cu);
+    GPU.gl=gl;GPU.cv=cv;GPU.max=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0]);
+    return gl;
+  }catch(e){console.warn('GPU init failed',e);GPU.bad=true;return null}
+}
+function gpuTex(gl,w,h,ifmt,fmt,type,data){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+  if(data&&data.nodeName)gl.texImage2D(gl.TEXTURE_2D,0,ifmt,fmt,type,data);else gl.texImage2D(gl.TEXTURE_2D,0,ifmt,w,h,0,fmt,type,data||null);return t}
+// prog を実行。fbo を渡せばテクスチャへ、なければ画面(キャンバス)へ上下反転して描く
+function gpuRun(gl,name,w,h,fbo,set){const{pr,u}=GPU.P[name];gl.useProgram(pr);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo||null);
+  if(!fbo&&(GPU.cv.width!==w||GPU.cv.height!==h)){GPU.cv.width=w;GPU.cv.height=h}
+  gl.viewport(0,0,w,h);if(u.uFlip)gl.uniform1i(u.uFlip,fbo?0:1);if(u.uOutH)gl.uniform1i(u.uOutH,h);set(u);gl.drawArrays(gl.TRIANGLES,0,3)}
+function gpuFbo(gl,tex){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('fbo');return f}
+function gpuBind(gl,u,name,unit,tex){if(!u[name])return;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(u[name],unit)}
+// c: 縮小済みの元画像キャンバス(w×h)。戻り値: 結果の2Dキャンバス(W×H)、または null(CPUで処理する)
+function gpuRender(c,w,h,quad,full,W,H,mode,shp){
+  const gl=gpuInit();if(!gl||Math.max(w,h,W,H)>GPU.max)return null;
+  const del=[],delF=[];
+  try{
+    const src=gpuTex(gl,w,h,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,c);del.push(src);
+    let A=src;
+    const toCanvas=()=>{const o=document.createElement('canvas');o.width=W;o.height=H;o.getContext('2d').drawImage(GPU.cv,0,0);return o};
+    if(!full){
+      const P=quad.map(([x,y])=>[x*w,y*h]),M=solveH(P,W,H);
+      const draw=fbo=>gpuRun(gl,'warp',W,H,fbo,u=>{gpuBind(gl,u,'uA',0,src);gl.uniform1fv(u.uM,new Float32Array(M));gl.uniform2f(u.uSz,w,h)});
+      if(mode==='none'){draw(null);return toCanvas()}
+      A=gpuTex(gl,W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,null);del.push(A);const fa=gpuFbo(gl,A);delF.push(fa);draw(fa);
+    }
+    // 背景(紙の明るさ)の推定: ブロック平均だけGPUで、平滑化はCPUで(background() と同じ手順)
+    const f=Math.max(4,Math.round(Math.max(W,H)/160)),bw=Math.ceil(W/f),bh=Math.ceil(H/f);
+    const tb=gpuTex(gl,bw,bh,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,null);del.push(tb);const fb=gpuFbo(gl,tb);delF.push(fb);
+    gpuRun(gl,'bavg',bw,bh,fb,u=>{gpuBind(gl,u,'uA',0,A);gl.uniform2i(u.uWH,W,H);gl.uniform1i(u.uF,f)});
+    const px=new Uint8Array(bw*bh*4);gl.readPixels(0,0,bw,bh,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    const sm=new Float32Array(bw*bh);let ms=0,ma=0;
+    for(let i=0;i<bw*bh;i++){sm[i]=px[i*4]+px[i*4+1]/255;const bx=i%bw,by=(i/bw)|0,ar=(Math.min(W,bx*f+f)-bx*f)*(Math.min(H,by*f+f)-by*f);ms+=sm[i]*ar;ma+=ar}
+    if(ms/ma<125){ // 暗い紙(箱・表紙など)は従来どおりCPUで処理
+      const out=new Uint8Array(W*H*4);gl.bindFramebuffer(gl.FRAMEBUFFER,delF[0]||null);
+      if(full){const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0);const img=filter(x.getImageData(0,0,W,H),mode,shp);x.putImageData(img,0,0);return o}
+      gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,out);const img=filter(new ImageData(new Uint8ClampedArray(out.buffer),W,H),mode,shp);
+      const o=document.createElement('canvas');o.width=W;o.height=H;o.getContext('2d').putImageData(img,0,0);return o}
+    const pass=(a,ww,hh,fn,r)=>{const o=new Float32Array(ww*hh);for(let y=0;y<hh;y++)for(let x=0;x<ww;x++){let v=0,k=0,m=fn==='min'?255:0;for(let dy=-r;dy<=r;dy++){const yy=y+dy;if(yy<0||yy>=hh)continue;for(let dx=-r;dx<=r;dx++){const xx=x+dx;if(xx<0||xx>=ww)continue;const q=a[yy*ww+xx];if(fn==='max'){if(q>m)m=q}else if(fn==='min'){if(q<m)m=q}else{v+=q;k++}}}o[y*ww+x]=fn==='max'||fn==='min'?m:v/k}return o};
+    let bg=pass(sm,bw,bh,'max',3);bg=pass(bg,bw,bh,'avg',3);bg=pass(bg,bw,bh,'avg',2);
+    const tbg=gpuTex(gl,bw,bh,gl.R32F,gl.RED,gl.FLOAT,bg);del.push(tbg);
+    // 文字の濃さの推定(inkLevel() と同じ手順)
+    const f2=Math.max(6,Math.round(Math.max(W,H)/90)),iw=Math.ceil(W/f2),ih=Math.ceil(H/f2);
+    const ti=gpuTex(gl,iw,ih,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,null);del.push(ti);const fi=gpuFbo(gl,ti);delF.push(fi);
+    gpuRun(gl,'bmin',iw,ih,fi,u=>{gpuBind(gl,u,'uA',0,A);gpuBind(gl,u,'uBg',1,tbg);gl.uniform2i(u.uWH,W,H);gl.uniform2i(u.uBgWH,bw,bh);gl.uniform1i(u.uF,f);gl.uniform1i(u.uF2,f2)});
+    const pi=new Uint8Array(iw*ih*4);gl.readPixels(0,0,iw,ih,gl.RGBA,gl.UNSIGNED_BYTE,pi);
+    const mn=new Float32Array(iw*ih);for(let i=0;i<iw*ih;i++)mn[i]=pi[i*4];
+    let ik=pass(mn,iw,ih,'min',1);ik=pass(ik,iw,ih,'avg',2);ik=pass(ik,iw,ih,'avg',1);
+    const tik=gpuTex(gl,iw,ih,gl.R32F,gl.RED,gl.FLOAT,ik);del.push(tik);
+    const md={doc:0,gray:1,enhance:2,bw:3}[mode];
+    const setF=u=>{gpuBind(gl,u,'uA',0,A);gpuBind(gl,u,'uBg',1,tbg);gpuBind(gl,u,'uInk',2,tik);gpuBind(gl,u,'uCurve',3,GPU.curve);
+      gl.uniform2i(u.uWH,W,H);gl.uniform2i(u.uBgWH,bw,bh);gl.uniform2i(u.uInkWH,iw,ih);gl.uniform1i(u.uF,f);gl.uniform1i(u.uF2,f2);gl.uniform1i(u.uHasInk,1);gl.uniform1i(u.uMode,md);gl.uniform1f(u.uSh,shp)};
+    if(md===3){const tw=gpuTex(gl,W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,null);del.push(tw);const fw=gpuFbo(gl,tw);delF.push(fw);
+      gpuRun(gl,'fin',W,H,fw,setF);gpuRun(gl,'desp',W,H,null,u=>{gpuBind(gl,u,'uB',0,tw);gl.uniform2i(u.uWH,W,H)})}
+    else gpuRun(gl,'fin',W,H,null,setF);
+    return toCanvas();
+  }catch(e){console.warn('GPU render failed',e);GPU.bad=true;return null}
+  finally{try{gl.bindFramebuffer(gl.FRAMEBUFFER,null);delF.forEach(f=>gl.deleteFramebuffer(f));del.forEach(t=>gl.deleteTexture(t))}catch(e){}}
+}
+let lastR=null;
+async function render(p,edge){const tR=performance.now();
   const src=p._src&&p._srcFor===p.img&&p._src.width?p._src:null,own=!src,bm=src||await bitmap(p.img),bw=bm.width,bh=bm.height,full=JSON.stringify(p.q)===JSON.stringify(FULL);
   // 書類部分の長辺が edge になる倍率。切り抜き前に縮小しすぎないよう元画像は少し大きめに残す
   const[qw,qh]=full?[bw,bh]:quadSize(p.q,bw,bh),s=Math.min(1,edge/Math.max(qw,qh)),pre=full?s:Math.min(1,s*1.5);
   const w=Math.max(1,Math.round(bw*pre)),h=Math.max(1,Math.round(bh*pre)),c=document.createElement('canvas');c.width=w;c.height=h;
   const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(bm,0,0,w,h);if(own)bm.close&&bm.close();
-  let img=x.getImageData(0,0,w,h);freeCv(c);
-  if(!full)img=warp(img,w,h,p.q,Math.max(1,Math.round(qw*s)),Math.max(1,Math.round(qh*s)));
-  img=filter(img,p.filter,edge>=1000?0.6:0);
-  const t=document.createElement('canvas');t.width=img.width;t.height=img.height;t.getContext('2d').putImageData(img,0,0);
+  const OW=full?w:Math.max(1,Math.round(qw*s)),OH=full?h:Math.max(1,Math.round(qh*s)),shp=edge>=1000?0.6:0;let t=null;
+  if(full&&p.filter==='none')t=c;
+  else if(S.gpu!==false){t=gpuRender(c,w,h,p.q,full,OW,OH,p.filter,shp);if(t)freeCv(c)}
+  const eng=t&&t!==c?'GPU':'CPU';
+  if(!t){let img=x.getImageData(0,0,w,h);freeCv(c);
+    if(!full)img=warp(img,w,h,p.q,OW,OH);
+    img=filter(img,p.filter,shp);
+    t=document.createElement('canvas');t.width=img.width;t.height=img.height;t.getContext('2d').putImageData(img,0,0)}
+  if(edge>=1000)lastR={ms:performance.now()-tR,eng};
   const r=((p.rot%360)+360)%360;if(!r)return t;
-  const W=img.width,H=img.height,o=document.createElement('canvas');o.width=r%180?H:W;o.height=r%180?W:H;const ox=o.getContext('2d');
+  const W=t.width,H=t.height,o=document.createElement('canvas');o.width=r%180?H:W;o.height=r%180?W:H;const ox=o.getContext('2d');
   ox.translate(o.width/2,o.height/2);ox.rotate(r*Math.PI/180);ox.drawImage(t,-W/2,-H/2);freeCv(t);
   return o;
 }
@@ -862,6 +1001,7 @@ async function refresh(){
     try{u=await preview(p)}catch(e){if(t===rendering&&cur()===p)$('edHint').textContent='⚠ 高画質表示に失敗。再読み込みで直ります';return}}
   if(t!==rendering||cur()!==p)return;if($('edPrev').src!==u){$('edPrev').src=u;resetZ()}
   $('edHint').textContent=JSON.stringify(p.q)===JSON.stringify(FULL)?'書類の輪郭が見つからなかったため全体を使っています。「調整」で範囲を指定できます':pages.length>1?'スワイプでページ送り・タップで全画面':'タップで全画面・ピンチで拡大';
+  if(lastR&&$('edHint').textContent&&!$('edHint').textContent.startsWith('書類'))$('edHint').textContent+=` (補正 ${(lastR.ms/1000).toFixed(2)}秒・${lastR.eng})`;
 }
 async function savePage(){const p=cur();try{p.thumb=await renderBlob(p,420,0.8)}catch(e){};if(await persist(p))await diskBack(p);draw();if(editing===pages.length-1)showLast(p)}
 function edDraw(){
@@ -1050,6 +1190,9 @@ $('clearBtn').onclick=async()=>{
 const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]=num?+el.value||0:el.value;saveSet()}};
 bind('sMB','mb',1);bind('sPages','pages',1);bind('sFilter','filter');bind('sQ','q',1);bind('sWarn','warn',1);
 $('sReview').checked=S.review;$('sReview').onchange=e=>{S.review=e.target.checked;saveSet()};
+$('sGpu').checked=S.gpu!==false;$('sGpu').onchange=e=>{S.gpu=e.target.checked;saveSet();showEng()};
+function showEng(){const on=S.gpu!==false&&!!gpuInit();$('appVer').textContent=APPV+(on?' · GPU':' · CPU')}
+showEng();
 $('sCamHi').checked=S.camHi;$('sCamHi').onchange=e=>{S.camHi=e.target.checked;saveSet()};
 $('sAuto').checked=S.auto;$('sAuto').onchange=e=>{S.auto=e.target.checked;saveSet()};
 $('sSwap').checked=!!S.swapDim;$('sSwap').onchange=e=>{S.swapDim=e.target.checked;saveSet()};
