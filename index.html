@@ -129,7 +129,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </head>
 <body>
 <header>
-  <h1>連続スキャナー <small class="ver" id="appVer">v1.4.0 (2026-11-29)</small></h1>
+  <h1>連続スキャナー <small class="ver" id="appVer">v1.5.0 (2026-11-29)</small></h1>
   <span class="count" id="count">0 ページ</span>
   <button class="icon" id="openSet" aria-label="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="primary" id="saveTop" disabled hidden>PDFで保存</button>
@@ -205,7 +205,7 @@ select,input[type=number],input[type=text]{font:16px "Noto Sans JP",sans-serif;m
 </div>
 
 <div class="cam" id="cam" role="dialog" aria-label="カメラ">
-  <span class="cver">v1.4.0 (2026-11-29)</span>
+  <span class="cver">v1.5.0 (2026-11-29)</span>
   <video id="camV" playsinline muted autoplay></video>
   <canvas id="camP"></canvas>
   <canvas id="camO"></canvas>
@@ -277,7 +277,7 @@ function openDB(){return new Promise(res=>{try{const r=indexedDB.open('cscan',1)
 function tx(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction(store,mode);const q=fn(t.objectStore(store));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
 async function persist(p){if(!db)return true;try{await tx('pages','readwrite',s=>s.put(p));await saveOrder();return true}catch(e){warn(e&&e.name==='QuotaExceededError'?'端末の保存容量が不足しました。ここまでをPDFで保存してから続けてください。':'自動保存に失敗しました('+(e&&e.name||'error')+')。ここまでをPDFで保存してください。');return false}}
 // 保存済みの画像をIndexedDBから読み直して差し替え、メモリ上の原本を解放する(数百ページ対策)
-async function diskBack(p){if(!db)return;try{const r=await tx('pages','readonly',s=>s.get(p.id));if(r&&r.img&&r.img.size===p.img.size){p.img=r.img;p.thumb=r.thumb||p.thumb}}catch(e){}}
+async function diskBack(p){if(!db)return;try{const r=await tx('pages','readonly',s=>s.get(p.id));if(r&&r.img&&r.img.size===p.img.size){if(p._srcFor===p.img)p._srcFor=r.img;p.img=r.img;p.thumb=r.thumb||p.thumb}}catch(e){}}
 // 画面を消灯させない(PDF作成中・撮影中)
 let wake=null;async function keepAwake(on){try{if(on&&!wake&&navigator.wakeLock){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}else if(!on&&wake){await wake.release();wake=null}}catch(e){}}
 async function clearPDFs(){if(db)try{await tx('meta','readwrite',s=>{for(let k=0;k<200;k++)s.delete('pdf'+k)})}catch(e){}}
@@ -371,7 +371,7 @@ function filter(img,mode,sh=0){
   return img;
 }
 async function render(p,edge){
-  const own=!p._src,bm=p._src||await bitmap(p.img),bw=bm.width,bh=bm.height,full=JSON.stringify(p.q)===JSON.stringify(FULL);
+  const src=p._src&&p._srcFor===p.img&&p._src.width?p._src:null,own=!src,bm=src||await bitmap(p.img),bw=bm.width,bh=bm.height,full=JSON.stringify(p.q)===JSON.stringify(FULL);
   // 書類部分の長辺が edge になる倍率。切り抜き前に縮小しすぎないよう元画像は少し大きめに残す
   const[qw,qh]=full?[bw,bh]:quadSize(p.q,bw,bh),s=Math.min(1,edge/Math.max(qw,qh)),pre=full?s:Math.min(1,s*1.5);
   const w=Math.max(1,Math.round(bw*pre)),h=Math.max(1,Math.round(bh*pre)),c=document.createElement('canvas');c.width=w;c.height=h;
@@ -599,7 +599,7 @@ function detectQuad(src){
 }
 
 /* ---------- 追加 ---------- */
-let queue=Promise.resolve();
+let queue=Promise.resolve(),keepSrc=null;
 function addBlob(blob,q0){queue=queue.then(()=>addOne(blob,q0)).catch(e=>warn('画像を読み込めませんでした: '+(e&&e.message||e)));return queue}
 async function prep(blob,q0){
   let c;
@@ -607,12 +607,16 @@ async function prep(blob,q0){
   else{const bm=await bitmap(blob),sc=Math.min(1,4100/Math.max(bm.width,bm.height));
     c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close()}
   let q=q0||(locked()&&(!S.refDim||orient(c.width,c.height)===orient(S.refDim[0],S.refDim[1]))?lockQ(c):null);if(!q&&S.auto)try{q=detectQuad(c)}catch(e){}
-  return{img:await toBlob(c,0.95),q:q||FULL.map(a=>a.slice()),c};
+  return{imgP:toBlob(c,0.95),q:q||FULL.map(a=>a.slice()),c};
 }
 async function addOne(blob,q0){
-  const{img,q,c}=await prep(blob,q0);
-  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img,rot:0,filter:S.filter,q};
-  p._src=c;try{p.thumb=await renderBlob(p,420,0.8)}finally{delete p._src;if(c!==blob)freeCv(c)}
+  const{imgP,q,c}=await prep(blob,q0);
+  // 元画像のJPEG化(重い)とサムネイル作成を同時に進める
+  const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),img:null,rot:0,filter:S.filter,q};
+  p._src=c;p._srcFor=null;let img;try{[img,p.thumb]=await Promise.all([imgP,renderBlob(p,420,0.8)])}catch(e){if(c!==blob)freeCv(c);throw e}
+  p.img=img;p._srcFor=img;
+  // 撮影した画像は最初のプレビューでも使い回す(JPEGの読み直しを省く)。前のページの分は解放
+  if(keepSrc&&keepSrc!==p){if(keepSrc._src!==blob)freeCv(keepSrc._src);delete keepSrc._src;delete keepSrc._srcFor}keepSrc=p;
   pages.push(p);draw();showLast(p);if(await persist(p))await diskBack(p);checkQuota();return p;
 }
 function showLast(p){const u=URL.createObjectURL(p.thumb),im=$('last');if(im.dataset.u)URL.revokeObjectURL(im.dataset.u);im.dataset.u=u;im.src=u;im.hidden=!!stream;$('empty').hidden=true}
@@ -797,8 +801,12 @@ const prevCache=new Map();
 function cacheGet(p){const c=prevCache.get(p.id);return c&&c.k===pkey(p)?c.u:null}
 function cachePut(p,u){const o=prevCache.get(p.id);if(o&&o.u!==u)URL.revokeObjectURL(o.u);prevCache.delete(p.id);prevCache.set(p.id,{k:pkey(p),u});
   while(prevCache.size>8){const[id,c]=prevCache.entries().next().value;if(cur()&&id===cur().id)break;URL.revokeObjectURL(c.u);prevCache.delete(id)}}
-async function preview(p){let b;try{b=await renderBlob(p,2000,0.9)}catch(e){await wait(150);b=await renderBlob(p,1400,0.9)}
-  const u=URL.createObjectURL(b);cachePut(p,u);return u}
+// 確認画面は画面に足りる解像度(最大1400px)で素早く出し、拡大したときだけPDFと同じ解像度で作り直す
+async function preview(p){let b;try{b=await renderBlob(p,1400,0.88)}catch(e){await wait(150);b=await renderBlob(p,1000,0.88)}
+  const u=URL.createObjectURL(b);cachePut(p,u);if(p===keepSrc&&p._src){if(p._src.width)freeCv(p._src);delete p._src;delete p._srcFor;keepSrc=null}return u}
+let hiK=null,hiU=null,hiBusy=false;
+async function hiRes(){const p=cur();if(!p||hiBusy)return;const k=p.id+'|'+pkey(p);if(hiK===k)return;hiBusy=true;
+  try{const b=await renderBlob(p,Math.max(2000,S.q),0.9);if(cur()===p&&zs>1.01&&p.id+'|'+pkey(p)===k){if(hiU)URL.revokeObjectURL(hiU);hiU=URL.createObjectURL(b);hiK=k;$('edPrev').src=hiU}}catch(e){}hiBusy=false}
 let preGen=0;
 function prefetch(){const g=++preGen;setTimeout(async()=>{for(const d of [1,-1,2]){if(g!==preGen||editing===null)return;const p=pages[editing+d];if(p&&!cacheGet(p)){try{await preview(p)}catch(e){}await new Promise(r=>setTimeout(r,60))}}},350)}
 async function openEd(i,from){
@@ -812,7 +820,7 @@ async function openEd(i,from){
 let zs=1,zx=0,zy=0,gest=null,lastTap=0,tapT=0;
 // 1回タップで全画面表示(ボタン類を隠して画像だけを大きく)
 function setFull(on){$('ed').classList.toggle('full',on);resetZ();requestAnimationFrame(()=>{fitPrev();applyZ(false)})}const ptrs=new Map();
-function applyZ(anim){$('eZoom').hidden=!(zs>1.01);const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
+function applyZ(anim){if(zs>1.01&&editing!==null)hiRes();$('eZoom').hidden=!(zs>1.01);const im=$('edPrev');im.style.transition=anim?'transform .22s ease-out':'none';im.style.transform=`translate(${zx}px,${zy}px) scale(${zs})`}
 function resetZ(){zs=1;zx=zy=0;applyZ(false)}
 // 画像を枠いっぱいに収まる大きさにする(Safari は grid 内の max-width/max-height:100% が効かないことがあるため直接計算)
 function fitPrev(){const im=$('edPrev'),b=$('edBox');if(!im.naturalWidth||!b.clientWidth||!b.clientHeight)return;
